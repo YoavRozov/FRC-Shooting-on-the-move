@@ -2,7 +2,7 @@
 
 [![Tests](https://github.com/YoavRozov/FRC-Shooting-on-the-move/actions/workflows/tests.yml/badge.svg)](https://github.com/YoavRozov/FRC-Shooting-on-the-move/actions/workflows/tests.yml)
 
-Finds the shots that score while an FRC robot is moving. It simulates about 7.9 billion combinations of shooter settings and robot motion on the GPU with [NVIDIA Warp](https://github.com/NVIDIA/warp), then saves and scores every shot that lands in the hoop.
+Finds the shots that score while an FRC robot is moving. It simulates about 8 billion combinations of shooter settings and robot motion on the GPU with [NVIDIA Warp](https://github.com/NVIDIA/warp), then saves and scores every shot that lands in the hoop.
 
 > **Before using this on a robot:** the drag and Magnus coefficients in `config.py` are estimates. Tune them against real shots, then regenerate the dataset.
 
@@ -24,7 +24,7 @@ python visualize_results.py
 | `score_shots.py` | Adds a score from 0 to 100 to every shot in the file |
 | `visualize_results.py` | Simulates 10 random shots from the dataset again on the CPU and plots them in 3D |
 
-The dataset is about 525 MB, so it goes in the folder above the repo, where `visualize_results.py` looks for it.
+The dataset is about 527 MB, so it goes in the folder above the repo, where `visualize_results.py` looks for it.
 
 ## What gets simulated
 
@@ -32,7 +32,7 @@ The dataset is about 525 MB, so it goes in the folder above the repo, where `vis
 |---|---|---|
 | Exit velocity | 6 to 20.1 m/s | 0.15 |
 | Hood angle | 20° to 80° | 2° |
-| Turret angle | -150° to 150° | 4° |
+| Turret angle | -152° to 152° | 4° |
 | Distance to target | 1 to 7 m | 0.15 |
 | Robot speed | 0 to 4.4 m/s | 0.4 |
 | Robot heading | -180° to 175° | 5° |
@@ -91,5 +91,5 @@ The tests compare the Warp simulation with a separate NumPy one and check the sc
 ## Known limitations
 
 - Flights are cut off at 3 seconds, so very high, slow shots are missing.
-- A few rows are duplicates (84 of about 9.6 million).
+- A few rows are duplicates (30 of about 9.6 million).
 - There is no robot-side code yet to look up shots during a match.

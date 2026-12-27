@@ -29,6 +29,10 @@ def test_acceleration_matches_cpu():
     np.testing.assert_allclose(out.numpy()[0], compute_acceleration_reference(velocity), rtol=1e-5)
 
 
+def test_sweep_includes_aiming_straight_at_target():
+    assert np.abs(config.TURRET_ANGLE_VALUES).min() < 1e-6
+
+
 def run_kernel(offset, count):
     results = wp.zeros((count, len(config.DATASET_COLUMNS)), dtype=wp.float32)
     counter = wp.zeros(1, dtype=wp.int32)
@@ -85,7 +89,7 @@ def cpu_center_distances(exit_v, hood, turret, distance, robot_v, heading, dt=0.
 ])
 def test_scored_shots_match_cpu(velocity, hood_deg, distance, beyond_int32):
     """Every robot speed/heading for one shooter setting: same hits, same crossing point."""
-    wanted = (velocity, np.radians(hood_deg), np.radians(2.0), distance)
+    wanted = (velocity, np.radians(hood_deg), 0.0, distance)
     fixed = [int(np.argmin(np.abs(v - w))) for v, w in zip(GRID, wanted)]
     offset = int(np.ravel_multi_index((*fixed, 0, 0), GRID_SHAPE))
     assert (offset > INT32_LIMIT) == beyond_int32
