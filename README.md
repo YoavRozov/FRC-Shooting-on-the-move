@@ -42,8 +42,12 @@ A turret angle of 0° aims at the target, and a heading of 0° drives toward it.
 Each flight uses RK4 integration with 5 ms steps, and includes:
 
 - **Gravity**
-- **Air drag:** ![Air drag formula](media/air_drag_force.png)
-- **Magnus force** from backspin: ![Magnus force formula](media/magnus_force.png)
+- **Air drag:**
+  
+  ![Air drag formula](media/air_drag_force.png)
+- **Magnus force** from backspin:
+  
+  ![Magnus force formula](media/magnus_force.png)
 
 A shot counts if the center of the ball drops through the hoop plane within the effective radius, which leaves room for the ball to clear the rim.
 
