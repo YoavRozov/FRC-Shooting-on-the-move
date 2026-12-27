@@ -5,6 +5,7 @@ from dataclasses import dataclass, replace
 import numpy as np
 
 from . import config
+from .rim import NEAR_HOOP_PLANE, rim_gap
 from .score_shots import calculate_shot_scores
 from .simulate import MAXIMUM_STEPS, TIME_STEP, ShotRunner
 from .sweep import Axis, Physics, Sweep
@@ -31,10 +32,12 @@ class Path:
     center_distance: float | None  # where it dropped through the hoop plane; None if it never did
     time_of_flight: float
     entry_angle: float | None      # degrees from horizontal
+    rim_gap: float                 # smallest gap between ball and rim on the way in
+    hit_rim: bool = False
 
 
 def simulate_path(shot, physics=Physics()):
-    """Simulate one shot, using the same steps as the GPU kernel. Ends at the hoop or at launch height."""
+    """Simulate one shot, using the same steps as the GPU kernel. Ends at the hoop, the rim or launch height."""
     k = 0.5 * config.AIR_DENSITY * config.BALL_CROSS_SECTIONAL_AREA / config.BALL_MASS
     kd, km, g = k * physics.drag, k * physics.magnus, config.GRAVITY_ACCELERATION
     hood, turret, heading = (math.radians(a) for a in (shot.hood_angle, shot.turret_angle, shot.robot_heading))
@@ -55,6 +58,7 @@ def simulate_path(shot, physics=Physics()):
     h, top = TIME_STEP, physics.hoop_height
     points = [(x, y, z)]
     miss = None
+    gap = math.inf
     for step in range(MAXIMUM_STEPS):
         if step and z <= 0.0 and vz < 0.0:
             break
@@ -71,18 +75,25 @@ def simulate_path(shot, physics=Physics()):
         nvx = vx + h / 6 * (ax1 + 2 * ax2 + 2 * ax3 + ax4)
         nvy = vy + h / 6 * (ay1 + 2 * ay2 + 2 * ay3 + ay4)
         nvz = vz + h / 6 * (az1 + 2 * az2 + 2 * az3 + az4)
-        if z >= top >= nz and z != nz and miss is None:
-            t = (top - z) / (nz - z)
-            cx, cy = x + t * (nx - x), y + t * (ny - y)
+        crossed = z >= top >= nz and z != nz and miss is None
+        t = (top - z) / (nz - z) if crossed else 1.0
+        cx, cy = x + t * (nx - x), y + t * (ny - y)
+        if miss is None and abs(nz - top) < NEAR_HOOP_PLANE:
+            end = (cx, cy, top if crossed else nz)
+            gap = min(gap, rim_gap((x, y, z), end, physics.effective_radius + config.BALL_RADIUS, top))
+            if gap < 0:
+                points.append(end)
+                return Path(np.array(points), False, None, (step + t) * h, None, gap, hit_rim=True)
+        if crossed:
             miss = math.hypot(cx, cy)
             if miss <= physics.effective_radius:
                 ex, ey, ez = vx + t * (nvx - vx), vy + t * (nvy - vy), vz + t * (nvz - vz)
                 points.append((cx, cy, top))
                 return Path(np.array(points), True, miss, (step + t) * h,
-                            math.degrees(math.atan2(abs(ez), math.hypot(ex, ey))))
+                            math.degrees(math.atan2(abs(ez), math.hypot(ex, ey))), gap)
         x, y, z, vx, vy, vz = nx, ny, nz, nvx, nvy, nvz
         points.append((x, y, z))
-    return Path(np.array(points), False, miss, (len(points) - 1) * h, None)
+    return Path(np.array(points), False, miss, (len(points) - 1) * h, None, gap)
 
 
 def tolerance_levels(scored, weights=None):
@@ -93,7 +104,13 @@ def tolerance_levels(scored, weights=None):
     4 steps on the first axis and 2 on the second. At least one weight must be 1."""
     weights = (1,) * scored.ndim if weights is None else weights
     levels = np.where(scored, 0, -1)
-    current = scored
+    if not scored.any():
+        return levels
+    # Everything outside the box around the scoring shots is a miss, so leave it out of the work
+    box = tuple(slice(*(np.flatnonzero(scored.any(axis=tuple(j for j in range(scored.ndim) if j != i)))[[0, -1]] + [0, 1]))
+                for i in range(scored.ndim))
+    inside = levels[box]
+    current = scored[box]
     level = 0
     while current.any():
         level += 1
@@ -103,7 +120,7 @@ def tolerance_levels(scored, weights=None):
                 continue
             padded = padded & np.roll(padded, 1, axis) & np.roll(padded, -1, axis)
         current = padded[(slice(1, -1),) * current.ndim]
-        levels += current
+        inside += current
     return levels
 
 

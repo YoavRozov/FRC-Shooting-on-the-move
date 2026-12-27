@@ -11,6 +11,7 @@ from PySide6.QtWidgets import (
 
 from frc_shot_sim.live import MARGIN_ERRORS, MAX_MARGIN, allowed_error, forgiving_shot, simulate_path
 from frc_shot_sim.sweep import Axis, Physics
+from generate import format_time
 from playground import describe_shot
 from widgets import SettingsMap, SliderRow
 
@@ -18,7 +19,8 @@ DISTANCES = Axis(1.0, 7.0, 0.5)
 SPEEDS = Axis(0.0, 4.5, 0.5)
 # Left and right are mirror images, so one side is enough
 DIRECTIONS = (
-    ('Worst direction', (0, 45, 90, 135, 180)), ('Toward the hoop (0°)', (0,)), ('Toward, diagonal (45°)', (45,)),
+    ('Worst of 5 directions (quick)', (0, 45, 90, 135, 180)),
+    ('All angles, −180° to 180° (worst)', tuple(range(0, 181, 5))), ('Toward the hoop (0°)', (0,)), ('Toward, diagonal (45°)', (45,)),
     ('Sideways (90°)', (90,)), ('Away, diagonal (135°)', (135,)), ('Away from the hoop (180°)', (180,)),
     ('Manual', None))
 TOP_OF_SCALE = 3.0
@@ -146,6 +148,7 @@ class FeasibilityTab(QWidget):
         if self.queue:
             self._stop()
             self.status.setText('Stopped. Calculate continues from here.')
+            self._draw()
             return
         if not wp.get_device().is_cuda:
             self.status.setText('This needs an NVIDIA GPU. Without one it would take hours.')
@@ -155,7 +158,7 @@ class FeasibilityTab(QWidget):
             self.status.setText('Already calculated.')
             return
         self.total = len(self.queue)
-        self.started = time.monotonic()
+        self.started = self.drawn = time.monotonic()
         self.bar.setRange(0, self.total)
         self.button.setText('Stop')
         self.timer.start()
@@ -174,12 +177,13 @@ class FeasibilityTab(QWidget):
         done = self.total - len(self.queue)
         self.bar.setValue(done)
         left = (time.monotonic() - self.started) / done * len(self.queue)
-        self.status.setText(f'About {max(1, round(left))} s left')
+        self.status.setText(f'About {format_time(left)} left')
         if not self.queue:
             self._stop()
             self.bar.setValue(1)
-            self.status.setText(f'Done in {time.monotonic() - self.started:.0f} s.')
-        if not self.queue or done % 5 == 0:
+            self.status.setText(f'Done in {format_time(time.monotonic() - self.started)}.')
+        if not self.queue or time.monotonic() - self.drawn > 0.5:
+            self.drawn = time.monotonic()
             self._draw()
 
     def _worst(self, x, y):
@@ -216,11 +220,33 @@ class FeasibilityTab(QWidget):
         self.play_button.setEnabled(result is not None)
         title = f'<b>{distance:g} m away, driving {speed:g} m/s</b><br>'
         if result is None:
-            self.details.setText(title + ('Nothing scores in at least one direction.' if known else 'Not calculated yet.'))
+            self.details.setText(title + ('Nothing scores in the worst direction.' + self._by_angle(x, y) if known
+                                          else 'Not calculated yet.'))
             return
         shot, physics = result.shot, self.physics()
-        direction = f'Direction {shot.robot_heading:.0f}°<br>' if speed else ''
+        several = len(self.direction.currentData() or ()) > 1
+        direction = f"{'Worst direction' if several else 'Direction'}: {shot.robot_heading:.0f}°<br>" if speed else ''
         self.details.setText(
             f'{title}{direction}Exit speed {shot.exit_velocity:.1f} m/s, hood {shot.hood_angle:.0f}°, '
             f'turret {shot.turret_angle:.0f}°<br><br>'
-            + describe_shot(simulate_path(shot, physics), allowed_error(shot, physics), physics))
+            + describe_shot(simulate_path(shot, physics), allowed_error(shot, physics), physics)
+            + self._by_angle(x, y))
+
+    def _by_angle(self, x, y):
+        """Which driving directions are good enough, when many were calculated."""
+        keys = self._keys(x, y)
+        if len(keys) <= 5:
+            return ''
+        good = [k[2] for k in keys if self.results[k] and self.results[k].margin >= 1]
+        # 0 and 180 have no mirror image; every other angle counts for left and right
+        share = sum(1 if angle in (0, 180) else 2 for angle in good) / (2 * len(keys) - 2)
+        text = f'<br><br><b>{share:.0%} of directions</b> reach 1.0'
+        if 0 < share < 1:
+            runs, step = [], keys[1][2] - keys[0][2]
+            for angle in good:
+                if runs and angle - runs[-1][1] == step:
+                    runs[-1][1] = angle
+                else:
+                    runs.append([angle, angle])
+            text += ': ' + ', '.join(f'{a:.0f}°' if a == b else f'{a:.0f}° to {b:.0f}°' for a, b in runs) + ', left or right'
+        return text + '.'

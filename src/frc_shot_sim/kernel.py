@@ -1,5 +1,7 @@
 import warp as wp
 import numpy as np
+from .config import BALL_RADIUS
+from .rim import NEAR_HOOP_PLANE, rim_gap_warp
 from .physics import backspin_axis, compute_acceleration
 
 @wp.func
@@ -164,8 +166,17 @@ def simulate_shots(
 
         current_time += time_step
 
+        # Touching the rim on the way in is a miss
+        crossed = previous_position.z >= hoop_height_z and position.z <= hoop_height_z and previous_position.z != position.z
+        if wp.abs(position.z - hoop_height_z) < wp.float32(NEAR_HOOP_PLANE):
+            rim_end = position
+            if crossed:
+                rim_end = previous_position + (hoop_height_z - previous_position.z) / (position.z - previous_position.z) * (position - previous_position)
+            if rim_gap_warp(previous_position, rim_end, effective_radius + wp.float32(BALL_RADIUS), hoop_height_z) < 0.0:
+                break
+
         # Check for crossing the hoop plane (z >= hoop_height_z)
-        if previous_position.z >= hoop_height_z and position.z <= hoop_height_z and previous_position.z != position.z:
+        if crossed:
             # Linear interpolation to find exact crossing point
             t_cross = (hoop_height_z - previous_position.z) / (position.z - previous_position.z)
             crossing_x = previous_position.x + t_cross * (position.x - previous_position.x)
@@ -205,3 +216,6 @@ def simulate_shots(
                     results[shot_index, 13] = interpolated_velocity.y
                     results[shot_index, 14] = interpolated_velocity.z
                     results[shot_index, 15] = entry_angle
+
+            # The ball can only fall from here, so there is nothing left to find
+            break
