@@ -1,0 +1,168 @@
+"""Fast answers about single shots and single robot situations, for interactive use."""
+import math
+from dataclasses import dataclass, replace
+
+import numpy as np
+
+from . import config
+from .score_shots import calculate_shot_scores
+from .simulate import MAXIMUM_STEPS, TIME_STEP, ShotRunner
+from .sweep import Axis, Physics, Sweep
+
+COLUMN = {name: i for i, name in enumerate(config.DATASET_COLUMNS)}
+LIVE_CAPACITY = 200_000
+
+
+@dataclass(frozen=True)
+class Shot:
+    """Speeds in m/s, distance in meters, angles in degrees."""
+    exit_velocity: float
+    hood_angle: float
+    turret_angle: float
+    distance: float
+    robot_velocity: float
+    robot_heading: float
+
+
+@dataclass(frozen=True)
+class Path:
+    points: np.ndarray             # (N, 3) positions; the hoop center is above the origin
+    scored: bool
+    center_distance: float | None  # where it dropped through the hoop plane; None if it never did
+    time_of_flight: float
+    entry_angle: float | None      # degrees from horizontal
+
+
+def simulate_path(shot, physics=Physics()):
+    """Simulate one shot, using the same steps as the GPU kernel. Ends at the hoop or at launch height."""
+    k = 0.5 * config.AIR_DENSITY * config.BALL_CROSS_SECTIONAL_AREA / config.BALL_MASS
+    kd, km, g = k * physics.drag, k * physics.magnus, config.GRAVITY_ACCELERATION
+    hood, turret, heading = (math.radians(a) for a in (shot.hood_angle, shot.turret_angle, shot.robot_heading))
+
+    def acceleration(vx, vy, vz):
+        speed = math.sqrt(vx * vx + vy * vy + vz * vz)
+        return speed * (km * vz - kd * vx), -kd * speed * vy, -speed * (km * vx + kd * vz) - g
+
+    horizontal = shot.exit_velocity * math.cos(hood)
+    vx = -shot.robot_velocity * math.cos(heading) - horizontal * math.cos(turret)
+    vy = shot.robot_velocity * math.sin(heading) + horizontal * math.sin(turret)
+    vz = shot.exit_velocity * math.sin(hood)
+    x, y, z = shot.distance, 0.0, 0.0
+    h, top = TIME_STEP, physics.hoop_height
+    points = [(x, y, z)]
+    miss = None
+    for step in range(MAXIMUM_STEPS):
+        if step and z <= 0.0 and vz < 0.0:
+            break
+        ax1, ay1, az1 = acceleration(vx, vy, vz)
+        vx2, vy2, vz2 = vx + h / 2 * ax1, vy + h / 2 * ay1, vz + h / 2 * az1
+        ax2, ay2, az2 = acceleration(vx2, vy2, vz2)
+        vx3, vy3, vz3 = vx + h / 2 * ax2, vy + h / 2 * ay2, vz + h / 2 * az2
+        ax3, ay3, az3 = acceleration(vx3, vy3, vz3)
+        vx4, vy4, vz4 = vx + h * ax3, vy + h * ay3, vz + h * az3
+        ax4, ay4, az4 = acceleration(vx4, vy4, vz4)
+        nx = x + h / 6 * (vx + 2 * vx2 + 2 * vx3 + vx4)
+        ny = y + h / 6 * (vy + 2 * vy2 + 2 * vy3 + vy4)
+        nz = z + h / 6 * (vz + 2 * vz2 + 2 * vz3 + vz4)
+        nvx = vx + h / 6 * (ax1 + 2 * ax2 + 2 * ax3 + ax4)
+        nvy = vy + h / 6 * (ay1 + 2 * ay2 + 2 * ay3 + ay4)
+        nvz = vz + h / 6 * (az1 + 2 * az2 + 2 * az3 + az4)
+        if z >= top >= nz and z != nz and miss is None:
+            t = (top - z) / (nz - z)
+            cx, cy = x + t * (nx - x), y + t * (ny - y)
+            miss = math.hypot(cx, cy)
+            if miss <= physics.effective_radius:
+                ex, ey, ez = vx + t * (nvx - vx), vy + t * (nvy - vy), vz + t * (nvz - vz)
+                points.append((cx, cy, top))
+                return Path(np.array(points), True, miss, (step + t) * h,
+                            math.degrees(math.atan2(abs(ez), math.hypot(ex, ey))))
+        x, y, z, vx, vy, vz = nx, ny, nz, nvx, nvy, nvz
+        points.append((x, y, z))
+    return Path(np.array(points), False, miss, (len(points) - 1) * h, None)
+
+
+def tolerance_levels(scored):
+    """How many grid steps every axis can be off at once, in any direction, and still score.
+    -1 where the shot itself misses. Settings outside the grid count as misses."""
+    levels = np.where(scored, 0, -1)
+    current = scored
+    while current.any():
+        padded = np.pad(current, 1)
+        for axis in range(current.ndim):
+            padded = padded & np.roll(padded, 1, axis) & np.roll(padded, -1, axis)
+        current = padded[(slice(1, -1),) * current.ndim]
+        levels += current
+    return levels
+
+
+@dataclass(frozen=True)
+class ShotMap:
+    exit_velocity: Axis
+    hood_angle: Axis
+    tolerance: np.ndarray  # [exit velocity, hood angle] -> steps of allowed error, -1 for a miss
+
+
+MAP_EXIT_VELOCITY = Axis(6.0, 20.0, 0.1)
+MAP_HOOD_ANGLE = Axis(20.0, 80.0, 0.5)
+
+
+def _run_all(sweep):
+    return ShotRunner(sweep, LIVE_CAPACITY).run(0, sweep.total_shots)
+
+
+def shot_map(shot, physics=Physics()):
+    """Which exit velocities and hood angles score, with everything else as in `shot`."""
+    sweep = Sweep(MAP_EXIT_VELOCITY, MAP_HOOD_ANGLE, *(Axis.single(v) for v in (
+        shot.turret_angle, shot.distance, shot.robot_velocity, shot.robot_heading)), physics)
+    rows = _run_all(sweep)
+    scored = np.zeros(sweep.shape[:2], dtype=bool)
+    scored[sweep.exit_velocity.index_of(rows[:, 0]), sweep.hood_angle.index_of(rows[:, 1])] = True
+    return ShotMap(sweep.exit_velocity, sweep.hood_angle, tolerance_levels(scored))
+
+
+def best_shot(distance, robot_velocity, robot_heading, physics=Physics()):
+    """The most forgiving shot for a robot situation, or None if nothing scores.
+    Equally forgiving shots are ranked by composite score."""
+    sweep = Sweep(Axis(6.0, 20.0, 0.1), Axis(20.0, 80.0, 1.0), Axis(-152.0, 152.0, 2.0),
+                  Axis.single(distance), Axis.single(robot_velocity), Axis.single(robot_heading), physics)
+    rows = _run_all(sweep)
+    if not len(rows):
+        return None
+    index = tuple(axis.index_of(rows[:, i]) for i, axis in enumerate(sweep.axes[:3]))
+    scored = np.zeros(sweep.shape[:3], dtype=bool)
+    scored[index] = True
+    tolerance = tolerance_levels(scored)[index]
+    scores = calculate_shot_scores(
+        rows[:, COLUMN['exit_velocity']], rows[:, COLUMN['entry_angle']], rows[:, COLUMN['distance_from_center']])
+    best = np.lexsort((scores, tolerance))[-1]
+    velocity, hood, turret = (round(float(axis.start + axis.step * i[best]), 4)
+                              for axis, i in zip(sweep.axes, index))
+    return Shot(velocity, hood, turret, distance, robot_velocity, robot_heading)
+
+
+ERROR_RANGES = {'exit_velocity': (3.0, 0.02), 'hood_angle': (20.0, 0.1), 'turret_angle': (30.0, 0.1)}
+
+
+def allowed_error(shot, physics=Physics()):
+    """For each shooter setting, how far (down, up) it alone can move before the shot misses.
+    None if the shot itself misses. Searches as far as ERROR_RANGES."""
+    result = {}
+    for i, (name, (reach, step)) in enumerate(ERROR_RANGES.items()):
+        axes = {n: Axis.single(getattr(shot, n)) for n in shot.__dataclass_fields__}
+        center = round(reach / step)
+        value = getattr(shot, name)
+        axes[name] = Axis(value - reach, value + reach, step)
+        sweep = Sweep(**axes, physics=physics)
+        scored = np.zeros(2 * center + 1, dtype=bool)
+        scored[sweep.axes[i].index_of(_run_all(sweep)[:, i])] = True
+        if not scored[center]:
+            return None
+
+        def run_length(values):
+            return int(np.argmin(values)) if not values.all() else len(values)
+        result[name] = (run_length(scored[center::-1]) * step - step, run_length(scored[center:]) * step - step)
+    return result
+
+
+def without_air(physics):
+    return replace(physics, drag=0.0, magnus=0.0)

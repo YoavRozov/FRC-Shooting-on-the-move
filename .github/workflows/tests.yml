@@ -19,7 +19,7 @@ jobs:
         with:
           python-version: "3.11"
           cache: pip
-      - run: pip install -r requirements.txt
+          cache-dependency-path: pyproject.toml
+      - run: pip install -e ".[dev]"
       # GitHub's runners have no GPU, so Warp runs the same kernels on the CPU here
       - run: python -m pytest -v
-        working-directory: Project

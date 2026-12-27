@@ -3,10 +3,10 @@ import numpy as np
 import pytest
 import warp as wp
 
-import config
-from kernel import simulate_shots
-from physics import compute_acceleration
-from reference_cpu_sim import compute_acceleration_reference
+from frc_shot_sim import config
+from frc_shot_sim.kernel import simulate_shots
+from frc_shot_sim.physics import compute_acceleration
+from frc_shot_sim.reference_cpu_sim import compute_acceleration_reference
 
 GRID = (
     config.EXIT_VELOCITY_VALUES, config.HOOD_ANGLE_VALUES, config.TURRET_ANGLE_VALUES,

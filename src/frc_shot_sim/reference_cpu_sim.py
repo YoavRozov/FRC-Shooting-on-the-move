@@ -3,7 +3,7 @@ Reference CPU simulation that should match GPU exactly (used for validation).
 This uses NumPy exclusively with explicit float32 casting everywhere.
 """
 import numpy as np
-from config import (
+from .config import (
     DRAG_COEFFICIENT, MAGNUS_COEFFICIENT, HOOP_HEIGHT_Z, EFFECTIVE_RADIUS,
     AIR_DENSITY, BALL_CROSS_SECTIONAL_AREA, BALL_MASS, GRAVITY_ACCELERATION
 )

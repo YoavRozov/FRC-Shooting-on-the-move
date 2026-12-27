@@ -1,6 +1,6 @@
 import warp as wp
 import numpy as np
-from config import AIR_DENSITY, BALL_CROSS_SECTIONAL_AREA, BALL_MASS, GRAVITY_ACCELERATION, MAGNUS_COEFFICIENT
+from .config import AIR_DENSITY, BALL_CROSS_SECTIONAL_AREA, BALL_MASS, GRAVITY_ACCELERATION, MAGNUS_COEFFICIENT
 
 @wp.func
 def compute_acceleration(velocity: wp.vec3, drag_constant: float, magnus_constant: float) -> wp.vec3:

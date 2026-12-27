@@ -4,25 +4,45 @@
 
 Finds the shots that score while an FRC robot is moving. It simulates about 8 billion combinations of shooter settings and robot motion on the GPU with [NVIDIA Warp](https://github.com/NVIDIA/warp), then saves and scores every shot that lands in the hoop.
 
-> **Before using this on a robot:** the drag and Magnus coefficients in `config.py` are estimates. Tune them against real shots, then regenerate the dataset.
+> **Before using this on a robot:** the drag and Magnus coefficients in `src/frc_shot_sim/config.py` are estimates. Tune them against real shots, then regenerate the dataset.
 
-## Quick start
+## Install
 
-You need Python 3.11 (the version used in CI) and an NVIDIA GPU. Without a GPU the tests still run, but the full simulation is very slow.
+You need Python 3.11 (the version used in CI) and an NVIDIA GPU. Without a GPU everything still runs, but large datasets are very slow. On Windows:
 
 ```
-pip install -r requirements.txt
-cd Project
-python simulate.py ../../frc_shots_dataset_fixed.h5
-python score_shots.py ../../frc_shots_dataset_fixed.h5
-python visualize_results.py
+python -m venv .venv
+.venv\Scripts\activate
+pip install -e ".[dev]" -r gui/requirements.txt
 ```
 
-| Script | What it does |
+| Folder | Contents |
 |---|---|
-| `simulate.py` | Runs the full sweep. Takes about 3 minutes on an RTX 3070. **Overwrites the output file if it exists.** |
-| `score_shots.py` | Adds a score from 0 to 100 to every shot in the file |
-| `visualize_results.py` | Simulates 10 random shots from the dataset again on the CPU and plots them in 3D |
+| `src/frc_shot_sim` | The simulator, an installable Python package |
+| `gui` | FRC Shot Lab, a desktop app that uses the package but isn't part of it |
+| `scripts` | Command-line tools for checking a dataset |
+| `tests` | Tests for the package |
+
+## FRC Shot Lab
+
+```
+python gui/app.py
+```
+
+- **Playground:** move the sliders and watch the flight path change. The map shows which exit speeds and hood angles score, and how much error each one allows. It can also find the most forgiving shot for a robot position and speed, and compare the path with one without air.
+- **Generate dataset:** choose the ranges, see the expected shots, time and file size, then generate. You can cancel at any time; an existing file is only replaced once the new one is complete.
+- **Explore dataset:** pick a distance, robot speed and direction to list the best shots, and open any of them in the Playground.
+
+In the 3D view, drag to rotate, scroll to zoom, and double-click to reset.
+
+## Command line
+
+```
+python -m frc_shot_sim.simulate ../frc_shots_dataset_fixed.h5
+python scripts/visualize_results.py
+```
+
+The first command runs and scores the full sweep, which takes about 3 minutes on an RTX 3070. **It replaces the output file if it exists.** The second simulates 10 random shots from that dataset again on the CPU and plots them in 3D.
 
 The dataset is about 527 MB, so it goes in the folder above the repo, where `visualize_results.py` looks for it.
 
@@ -37,7 +57,7 @@ The dataset is about 527 MB, so it goes in the folder above the repo, where `vis
 | Robot speed | 0 to 4.4 m/s | 0.4 |
 | Robot heading | -180° to 175° | 5° |
 
-A turret angle of 0° aims at the target, and a heading of 0° drives toward it. Hood angle is measured from horizontal. Change the ranges and physical constants in `Project/config.py`.
+A turret angle of 0° aims at the target, and a heading of 0° drives toward it. Hood angle is measured from horizontal. Change the default ranges and physical constants in `src/frc_shot_sim/config.py`.
 
 Each flight uses RK4 integration with 5 ms steps, and includes:
 
@@ -86,11 +106,10 @@ print(best[:, :4])  # exit velocity, hood angle, turret angle, distance
 ## Tests
 
 ```
-cd Project
 python -m pytest
 ```
 
-The tests compare the Warp simulation with a separate NumPy one and check the scoring. GitHub runs them on every pull request and every push to `main`. Its runners have no GPU, so run the tests on your own GPU too after changing the simulation.
+The tests compare the Warp simulation with a separate NumPy one, and check the scoring, dataset and live-view functions. GitHub runs them on every pull request and every push to `main`. Its runners have no GPU, so run the tests on your own GPU too after changing the simulation.
 
 ## Known limitations
 

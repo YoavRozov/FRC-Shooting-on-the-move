@@ -1,0 +1,4 @@
+# Newer PySide6 versions fail to load in Anaconda's Python 3.11 on Windows
+PySide6-Essentials>=6.8,<6.10
+pyqtgraph
+PyOpenGL

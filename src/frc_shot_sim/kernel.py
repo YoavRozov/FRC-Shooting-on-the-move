@@ -1,6 +1,6 @@
 import warp as wp
 import numpy as np
-from physics import compute_acceleration
+from .physics import compute_acceleration
 
 @wp.func
 def decode_shot_indices(

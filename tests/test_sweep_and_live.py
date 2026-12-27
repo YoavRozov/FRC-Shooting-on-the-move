@@ -1,0 +1,145 @@
+import h5py
+import numpy as np
+import pytest
+
+from frc_shot_sim import config, simulate
+from frc_shot_sim.dataset import ShotTable
+from frc_shot_sim.live import (
+    MAP_EXIT_VELOCITY, MAP_HOOD_ANGLE, Shot, allowed_error, best_shot, shot_map, simulate_path, tolerance_levels)
+from frc_shot_sim.simulate import ShotRunner, estimate, generate_dataset
+from frc_shot_sim.sweep import Axis, Physics, Sweep
+
+STANDING = Shot(9.3, 76.0, 0.0, 3.0, 0.0, 0.0)
+SMALL = Sweep(Axis(8, 10, 0.5), Axis(60, 80, 2), Axis(-20, 20, 4), Axis(2, 4, 0.5), Axis(0, 1, 1), Axis(-90, 90, 90),
+              Physics(drag=0.4, magnus=0.1))
+
+
+def sort_rows(rows):
+    return rows[np.lexsort(rows.T[::-1])]
+
+
+def test_default_sweep_matches_config():
+    sweep = Sweep()
+    assert sweep.total_shots == config.TOTAL_SHOTS
+    expected = (config.EXIT_VELOCITY_VALUES, config.HOOD_ANGLE_VALUES, config.TURRET_ANGLE_VALUES,
+                config.DISTANCE_VALUES, config.ROBOT_VELOCITY_VALUES, config.ROBOT_HEADING_ANGLE_VALUES)
+    for values, want in zip(sweep.kernel_grid(), expected):
+        np.testing.assert_allclose(values, want, atol=2e-5)
+
+
+def test_sweep_survives_json():
+    assert Sweep.from_json(SMALL.to_json()) == SMALL
+
+
+@pytest.mark.parametrize("axis", [Axis(1, 2, 0), Axis(2, 1, 0.5)])
+def test_bad_axis_is_rejected(axis):
+    with pytest.raises(ValueError):
+        len(axis)
+
+
+def test_small_output_buffer_loses_no_shots():
+    everything = ShotRunner(SMALL).run(0, SMALL.total_shots)
+    assert len(everything) > 50
+    split = ShotRunner(SMALL, capacity=7).run(0, SMALL.total_shots)
+    np.testing.assert_array_equal(sort_rows(split), sort_rows(everything))
+
+
+def test_generate_then_load_and_find(tmp_path):
+    path, seen = tmp_path / "shots.h5", []
+    found = generate_dataset(SMALL, path, lambda *p: seen.append(p), batch_size=1000)
+    assert seen[-1] == (SMALL.total_shots, found)
+    assert [p.name for p in tmp_path.iterdir()] == ["shots.h5"]
+    table = ShotTable.load(path)
+    assert len(table) == found and table.physics == SMALL.physics
+    counts = [len(table.find(d, v, h)['exit_velocity']) for d in table.choices['distance_to_target']
+              for v in table.choices['robot_velocity'] for h in table.choices['robot_heading_angle']]
+    assert sum(counts) == found
+    shots = table.find(3.0, 1.0, 90.0)
+    assert (shots['distance_to_target'] == 3.0).all() and (shots['robot_heading_angle'] == 90.0).all()
+    assert len(table.find(3.1, 1.0, 90.0)['exit_velocity']) == 0
+    score = shots['composite_score']
+    assert len(score) and (np.diff(score) <= 0).all()
+
+
+def test_failed_generation_keeps_existing_file(tmp_path):
+    path = tmp_path / "shots.h5"
+    path.write_text("precious")
+
+    def fail(*_):
+        raise RuntimeError("stop")
+    with pytest.raises(RuntimeError):
+        generate_dataset(SMALL, path, fail)
+    assert path.read_text() == "precious"
+    assert [p.name for p in tmp_path.iterdir()] == ["shots.h5"]
+
+
+def test_sweep_with_no_scoring_shots(tmp_path):
+    path = tmp_path / "none.h5"
+    sweep = Sweep(Axis.single(1), Axis.single(45), *SMALL.axes[2:])
+    assert generate_dataset(sweep, path) == 0
+    assert len(ShotTable.load(path)) == 0
+
+
+def test_estimate_is_exact_when_the_sample_is_the_whole_sweep():
+    guess = estimate(SMALL)
+    assert guess.shots == SMALL.total_shots
+    assert guess.scoring_shots == len(ShotRunner(SMALL).run(0, SMALL.total_shots))
+
+
+@pytest.mark.parametrize("shot, physics", [
+    (Shot(9.0, 74.0, -6.0, 3.0, 1.0, 90.0), Physics()),
+    (Shot(9.3, 76.0, 0.0, 3.0, 0.0, 0.0), Physics()),
+    (Shot(8.5, 70.0, 0.0, 3.0, 0.0, 0.0), Physics(drag=0.1, magnus=0.4)),
+    (Shot(7.0, 40.0, 60.0, 6.0, 2.0, 30.0), Physics()),
+])
+def test_path_matches_kernel(shot, physics):
+    sweep = Sweep(*(Axis.single(getattr(shot, n)) for n in shot.__dataclass_fields__), physics)
+    rows = ShotRunner(sweep, capacity=4).run(0, 1)
+    path = simulate_path(shot, physics)
+    assert path.scored == (len(rows) == 1)
+    if path.scored:
+        assert path.center_distance == pytest.approx(rows[0, 9], abs=1e-3)
+        assert path.entry_angle == pytest.approx(rows[0, 15], abs=0.05)
+        assert path.time_of_flight == pytest.approx(rows[0, 6], abs=simulate.TIME_STEP)
+
+
+def test_tolerance_levels():
+    scored = np.zeros((7, 7), dtype=bool)
+    scored[1:6, 1:6] = True
+    levels = tolerance_levels(scored)
+    assert levels[3, 3] == 2 and levels[2, 3] == 1 and levels[1, 1] == 0 and levels[0, 0] == -1
+
+
+def test_map_agrees_with_single_paths():
+    result = shot_map(STANDING)
+    velocities, hoods = MAP_EXIT_VELOCITY.values(), MAP_HOOD_ANGLE.values()
+    checked = set()
+    for i in range(0, len(velocities), 5):
+        for j in range(0, len(hoods), 7):
+            path = simulate_path(Shot(float(velocities[i]), float(hoods[j]), *list(vars(STANDING).values())[2:]))
+            if path.center_distance and abs(path.center_distance - config.EFFECTIVE_RADIUS) < 1e-3:
+                continue
+            assert (result.tolerance[i, j] >= 0) == path.scored
+            checked.add(path.scored)
+    assert checked == {True, False}
+
+
+def test_best_shot_scores_and_allows_error():
+    shot = best_shot(3.0, 1.5, 90.0)
+    assert simulate_path(shot).scored
+    for down, up in allowed_error(shot).values():
+        assert down > 0 and up > 0
+
+
+def test_allowed_error_marks_the_edge():
+    shot = best_shot(3.0, 1.5, 90.0)
+    down, up = allowed_error(shot)['turret_angle']
+    values = vars(shot)
+    assert simulate_path(Shot(**{**values, 'turret_angle': shot.turret_angle + up - 0.05})).scored
+    assert not simulate_path(Shot(**{**values, 'turret_angle': shot.turret_angle + up + 0.15})).scored
+    assert not simulate_path(Shot(**{**values, 'turret_angle': shot.turret_angle - down - 0.15})).scored
+
+
+def test_impossible_situation_and_missed_shot():
+    assert allowed_error(Shot(6.0, 20.0, 90.0, 7.0, 0.0, 0.0)) is None
+    assert best_shot(40.0, 0.0, 0.0) is None

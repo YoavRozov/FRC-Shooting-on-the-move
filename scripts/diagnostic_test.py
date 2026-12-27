@@ -3,7 +3,7 @@ Diagnostic script to compare GPU kernel output with CPU simulation
 on identical shot parameters to identify divergence sources.
 """
 import numpy as np
-from config import (
+from frc_shot_sim.config import (
     DRAG_COEFFICIENT, MAGNUS_COEFFICIENT, HOOP_HEIGHT_Z, EFFECTIVE_RADIUS,
     AIR_DENSITY, BALL_CROSS_SECTIONAL_AREA, BALL_MASS, GRAVITY_ACCELERATION,
     EXIT_VELOCITY_VALUES, HOOD_ANGLE_VALUES, TURRET_ANGLE_VALUES,

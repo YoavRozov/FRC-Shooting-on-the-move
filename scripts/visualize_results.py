@@ -10,7 +10,7 @@ F32 = np.float32
 # The dataset sits next to the repo folder, so this works from any working directory
 DATASET_FILE = Path(__file__).resolve().parents[2] / 'frc_shots_dataset_fixed.h5'
 
-from config import (
+from frc_shot_sim.config import (
     DATASET_COLUMNS, DRAG_COEFFICIENT, MAGNUS_COEFFICIENT, HOOP_HEIGHT_Z, 
     EFFECTIVE_RADIUS, AIR_DENSITY, BALL_CROSS_SECTIONAL_AREA, BALL_MASS, 
     GRAVITY_ACCELERATION, EXIT_VELOCITY_VALUES, HOOD_ANGLE_VALUES, 
@@ -206,7 +206,7 @@ def load_random_shots(dataset_file=DATASET_FILE, num_shots=10):
         return shots
     except FileNotFoundError:
         print(f"ERROR: Dataset file not found: {dataset_file}")
-        print(f"Generate it with: python simulate.py \"{dataset_file}\"")
+        print(f"Generate it with: python -m frc_shot_sim.simulate \"{dataset_file}\"")
         return []
     except Exception as e:
         print(f"ERROR loading dataset: {e}")
