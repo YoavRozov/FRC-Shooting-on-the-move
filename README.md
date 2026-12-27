@@ -32,6 +32,7 @@ python gui/app.py
 ![FRC Shot Lab playground](media/shot_lab.png)
 
 - **Playground:** move the sliders and watch the flight path change. The map shows which exit speeds and hood angles score, and how much error each one allows. It can also find the most forgiving shot for a robot position and speed, and compare the path with one without air.
+- **Feasibility map:** see how forgiving the best shot is at every distance and robot speed, for one driving direction, any angle you set with **Manual**, the worst of 5 directions, or the worst of all angles from -180° to 180° in 5° steps. The accuracy sliders say how far off your shooter can be, and the map is calculated for that. On an RTX 3070, one direction takes about 10 seconds, 5 directions about 40, and all angles about 4 minutes. It needs an NVIDIA GPU. Click a square for details.
 - **Generate dataset:** choose the ranges, see the expected shots, time and file size, then generate. You can cancel at any time; an existing file is only replaced once the new one is complete.
 - **Explore dataset:** pick a distance, robot speed and direction to list the best shots, and open any of them in the Playground.
 
@@ -44,7 +45,7 @@ Nothing is read from a dataset. Every change runs a new simulation:
 1. **Start:** the ball keeps the robot's motion, so its velocity is the robot's velocity plus the shooter's. When driving sideways, the turret has to aim to the side to cancel the drift.
 2. **Path:** the CPU simulates that one shot to draw it.
 3. **Map:** the GPU simulates about 17,000 combinations of exit speed and hood angle for the current turret angle and robot motion.
-4. **Most forgiving shot:** the GPU tries about 1.3 million combinations of exit speed, hood and turret. It picks the one that allows the most error in all three at once, and breaks ties by score.
+4. **Most forgiving shot:** the GPU tries about 1.3 million combinations of exit speed, hood and turret. It picks the one that allows the most error in all three at once. Among equals, it takes the one deepest inside the scoring area.
 
 The shooter settings stay where you put them unless **Keep finding it as I move the robot** is ticked.
 
@@ -57,7 +58,7 @@ python scripts/visualize_results.py
 
 The first command runs and scores the full sweep, which takes about 3 minutes on an RTX 3070. **It replaces the output file if it exists.** The second simulates 10 random shots from that dataset again on the CPU and plots them in 3D.
 
-The dataset is about 570 MB, so it goes in the folder above the repo, where `visualize_results.py` looks for it.
+The dataset is about 520 MB, so it goes in the folder above the repo, where `visualize_results.py` looks for it.
 
 ## Use it from Python
 
@@ -78,12 +79,18 @@ The most forgiving shots from 3 m while driving sideways, and how far each setti
 
 | Robot speed | Exit speed | Hood | Turret | Exit speed error | Hood error | Turret error |
 |---|---|---|---|---|---|---|
-| 0 m/s | 7.3 m/s | 65° | 0° | -0.46 / +0.44 m/s | -7.8° / +4.9° | ±8.5° |
-| 1.5 m/s | 7.4 m/s | 62° | -26° | ±0.44 m/s | -9.5° / +4.8° | -7.9° / +7.4° |
-| 3 m/s | 9.0 m/s | 64° | -52° | -0.58 / +0.54 m/s | -2.7° / +2.5° | -5.5° / +5.0° |
-| 4.4 m/s | 10.1 m/s | 60° | -64° | -0.52 / +0.58 m/s | -2.4° / +1.9° | -3.8° / +3.7° |
+| 0 m/s | 7.1 m/s | 62° | 0° | -0.38 / +0.40 m/s | -13.5° / +6.0° | ±8.5° |
+| 1.5 m/s | 7.2 m/s | 58° | -24° | ±0.36 m/s | -9.7° / +6.8° | -7.5° / +8.0° |
+| 3 m/s | 7.7 m/s | 54° | -42° | -0.38 / +0.40 m/s | -7.9° / +5.2° | -6.5° / +6.0° |
+| 4.4 m/s | 8.4 m/s | 49° | -54° | -0.38 / +0.44 m/s | -5.6° / +4.4° | -4.8° / +5.2° |
 
-Slow driving is about as forgiving as standing still, but from 3 m/s the hood and turret need to be noticeably more accurate. These numbers depend on the estimated drag and Magnus coefficients.
+The feasibility map shows the same for every distance and speed, in the worst of 5 driving directions:
+
+![Feasibility map](media/feasibility_map.png)
+
+A value of 1.0 means the best shot still scores with every setting off by the chosen accuracy at once: here 0.1 m/s, 1° of hood and 2° of turret. Slow driving costs little accuracy. The lower right fails because the robot is driving quickly at a hoop that is already close, and the shooter can't cancel that speed within its limits (at least 6 m/s, hood up to 80°, turret up to ±152°).
+
+These numbers depend on the estimated drag and Magnus coefficients.
 
 ## What gets simulated
 
@@ -108,11 +115,11 @@ Each flight uses RK4 integration with 5 ms steps, and includes:
   
   ![Magnus force formula](media/magnus_force.png)
 
-A shot counts if the center of the ball drops through the hoop plane within the effective radius, which leaves room for the ball to clear the rim.
+A shot counts if the whole ball stays clear of the rim until its center reaches hoop height, and fits inside the opening there. After that, touching the far side is fine. Flat shots need more room, because they pass low over the near edge.
 
 ## Dataset
 
-The HDF5 file has two tables with one row per scoring shot, about 10.4 million in total. `valid_shots` is the simulation output, and `scored_shots` is the same data plus `composite_score`. Column names are stored in each table's `columns` attribute.
+The HDF5 file has two tables with one row per scoring shot, about 9.5 million in total. `valid_shots` is the simulation output, and `scored_shots` is the same data plus `composite_score`. Column names are stored in each table's `columns` attribute.
 
 | Columns | Meaning |
 |---|---|
@@ -154,7 +161,7 @@ The tests compare the Warp simulation with a separate NumPy one, and check the s
 
 - Each shot is a single moment: the robot moves at a constant velocity, without accelerating or turning.
 - The turret, hood and wheels are assumed to be at their settings already, with no delay before the ball leaves.
+- Any touch of the rim on the way in counts as a miss, although a real ball sometimes bounces in. The rim is treated as a thin ring, with nothing else around the hoop to hit.
 - Drag and Magnus coefficients are constant, and spin doesn't slow down in flight.
 - Flights are cut off at 3 seconds, so very high, slow shots are missing.
-- A few rows are duplicates (48 of about 10.4 million).
 - There is no robot-side code yet to look up shots during a match.

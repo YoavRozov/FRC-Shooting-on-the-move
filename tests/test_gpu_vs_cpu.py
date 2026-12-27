@@ -46,9 +46,10 @@ def run_kernel(offset, count):
     return results.numpy()[:int(counter.numpy()[0])]
 
 
-def cpu_center_distances(exit_v, hood, turret, distance, robot_v, heading, dt=0.005, steps=600):
-    """Simulate many shots at once in float64. Returns the distance from the hoop center
-    where each shot drops through the hoop plane (NaN if it never does)."""
+def cpu_flights(exit_v, hood, turret, distance, robot_v, heading, dt=0.005, steps=600):
+    """Simulate many shots at once in float64. For each shot, returns the distance from the hoop
+    center where it drops through the hoop plane (NaN if it never does), and the smallest gap
+    between the ball and the rim before that, found by checking 40 points along every step."""
     exit_v, hood, turret, distance, robot_v, heading = (
         np.asarray(a, dtype=np.float64) for a in (exit_v, hood, turret, distance, robot_v, heading))
     k = 0.5 * config.AIR_DENSITY * config.BALL_CROSS_SECTIONAL_AREA / config.BALL_MASS
@@ -69,6 +70,8 @@ def cpu_center_distances(exit_v, hood, turret, distance, robot_v, heading, dt=0.
         exit_v * np.sin(hood),
     ], axis=1)
     crossing = np.full(len(pos), np.nan)
+    rim_gap = np.full(len(pos), np.inf)
+    rim_radius, top = config.EFFECTIVE_RADIUS + config.BALL_RADIUS, config.HOOP_HEIGHT_Z
     for _ in range(steps):
         a1 = acceleration(vel)
         v2 = vel + dt / 2 * a1
@@ -81,9 +84,16 @@ def cpu_center_distances(exit_v, hood, turret, distance, robot_v, heading, dt=0.
         hit = (pos[:, 2] >= config.HOOP_HEIGHT_Z) & (new_pos[:, 2] <= config.HOOP_HEIGHT_Z) & np.isnan(crossing)
         t = (config.HOOP_HEIGHT_Z - pos[hit, 2]) / (new_pos[hit, 2] - pos[hit, 2])
         xy = pos[hit, :2] + t[:, None] * (new_pos[hit, :2] - pos[hit, :2])
+        near = np.flatnonzero((np.abs(new_pos[:, 2] - top) < 0.3) & np.isnan(crossing))
+        end = np.ones(len(pos))
+        end[hit] = t
+        fraction = np.linspace(0, 1, 40)[None, :, None] * end[near, None, None]
+        points = pos[near, None] + fraction * (new_pos[near] - pos[near])[:, None]
+        gap = np.hypot(np.hypot(points[..., 0], points[..., 1]) - rim_radius, points[..., 2] - top)
+        rim_gap[near] = np.minimum(rim_gap[near], gap.min(axis=1) - config.BALL_RADIUS)
         crossing[hit] = np.hypot(xy[:, 0], xy[:, 1])
         pos = new_pos
-    return crossing
+    return crossing, rim_gap
 
 
 @pytest.mark.parametrize("velocity, hood_deg, turret_deg, distance, beyond_int32", [
@@ -91,6 +101,9 @@ def cpu_center_distances(exit_v, hood, turret, distance, robot_v, heading, dt=0.
     (12.0, 74.0, 0.0, 5.05, True),
     (15.0, 76.0, 0.0, 6.4, True),
     (10.95, 70.0, -52.0, 2.95, True),
+    # These include flat shots that hit the rim
+    (7.95, 50.0, 0.0, 5.05, False),
+    (10.95, 30.0, 0.0, 5.05, True),
 ])
 def test_scored_shots_match_cpu(velocity, hood_deg, turret_deg, distance, beyond_int32):
     """Every robot speed/heading for one shooter setting: same hits, same crossing point."""
@@ -107,14 +120,14 @@ def test_scored_shots_match_cpu(velocity, hood_deg, turret_deg, distance, beyond
 
     indices = np.arange(offset, offset + ROBOT_MOTIONS, dtype=np.int64)
     params = [v[i] for v, i in zip(GRID, np.unravel_index(indices, GRID_SHAPE))]
-    center_distances = cpu_center_distances(*params)
-    cpu = {int(i): d for i, d in zip(indices, center_distances) if d <= config.EFFECTIVE_RADIUS}
+    center_distances, rim_gaps = cpu_flights(*params)
+    # How far each shot is from flipping between a hit and a miss: positive means it scores
+    spare = np.minimum(config.EFFECTIVE_RADIUS - np.nan_to_num(center_distances, nan=np.inf), rim_gaps)
+    cpu = {int(i): d for i, d, s in zip(indices, center_distances, spare) if s >= 0}
+    borderline = {int(i) for i, s in zip(indices, spare) if abs(s) < 2e-3}
 
     assert cpu, "test setting should produce some scoring shots"
-    # Rounding may flip shots that graze the rim, so only compare hits clear of it.
-    def clear(hits):
-        return {i for i, d in hits.items() if d < config.EFFECTIVE_RADIUS - 1e-3}
-    assert clear(cpu) <= gpu.keys()
-    assert clear(gpu) <= cpu.keys()
+    # Rounding may flip shots that just touch the rim, so leave those out
+    assert cpu.keys() - borderline == gpu.keys() - borderline
     for index in gpu.keys() & cpu.keys():
         assert gpu[index] == pytest.approx(cpu[index], abs=1e-3)

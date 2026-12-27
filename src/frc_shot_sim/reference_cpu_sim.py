@@ -3,7 +3,9 @@ Reference CPU simulation that should match GPU exactly (used for validation).
 This uses NumPy exclusively with explicit float32 casting everywhere.
 """
 import numpy as np
+from .rim import NEAR_HOOP_PLANE, rim_gap
 from .config import (
+    BALL_RADIUS,
     DRAG_COEFFICIENT, MAGNUS_COEFFICIENT, HOOP_HEIGHT_Z, EFFECTIVE_RADIUS,
     AIR_DENSITY, BALL_CROSS_SECTIONAL_AREA, BALL_MASS, GRAVITY_ACCELERATION
 )
@@ -36,6 +38,17 @@ def compute_acceleration_reference(velocity: np.ndarray, turret_angle_rad) -> np
     acceleration_magnus = (magnus_coeff * air_density * cross_section * magnus_const * velocity_magnitude / mass) * cross_prod
 
     return (acceleration_drag + acceleration_gravity + acceleration_magnus).astype(np.float32)
+
+
+def touches_rim(previous_position, position):
+    """Whether the ball touches the rim in this step, before its center drops through the hoop plane."""
+    if abs(position[2] - HOOP_HEIGHT_Z) >= NEAR_HOOP_PLANE:
+        return False
+    end = position
+    if previous_position[2] >= HOOP_HEIGHT_Z >= position[2] and previous_position[2] != position[2]:
+        t = (HOOP_HEIGHT_Z - previous_position[2]) / (position[2] - previous_position[2])
+        end = previous_position + t * (position - previous_position)
+    return rim_gap(previous_position, end, EFFECTIVE_RADIUS + BALL_RADIUS, HOOP_HEIGHT_Z) < 0
 
 
 def simulate_shot_reference(
@@ -105,8 +118,12 @@ def simulate_shot_reference(
         position += (time_step / np.float32(6)) * (k1_pos + np.float32(2) * k2_pos + np.float32(2) * k3_pos + k4_pos)
         current_time += time_step
 
+        crossed = previous_position[2] >= HOOP_HEIGHT_Z and position[2] <= HOOP_HEIGHT_Z
+        if touches_rim(previous_position, position):
+            return False, None, current_time
+
         # Check hoop crossing
-        if previous_position[2] >= HOOP_HEIGHT_Z and position[2] <= HOOP_HEIGHT_Z:
+        if crossed:
             if previous_position[2] != position[2]:
                 t_cross = (HOOP_HEIGHT_Z - previous_position[2]) / (position[2] - previous_position[2])
                 cross_x = previous_position[0] + t_cross * (position[0] - previous_position[0])

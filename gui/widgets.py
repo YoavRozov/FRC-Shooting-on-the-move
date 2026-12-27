@@ -56,14 +56,14 @@ class SliderRow(QWidget):
 
 
 class SettingsMap(QWidget):
-    """Heat map over exit speed and hood angle. Empty cells are settings that miss."""
+    """Heat map, by default over exit speed and hood angle. Cells without a value stay empty."""
     picked = Signal(float, float)
 
-    def __init__(self, value_label):
+    def __init__(self, value_label, x_label='Exit speed (m/s)', y_label='Hood angle (°)'):
         super().__init__()
         self.plot = pg.PlotWidget()
-        self.plot.setLabel('bottom', 'Exit speed (m/s)')
-        self.plot.setLabel('left', 'Hood angle (°)')
+        self.plot.setLabel('bottom', x_label)
+        self.plot.setLabel('left', y_label)
         self.plot.setMenuEnabled(False)
         self.plot.hideButtons()
         self.image = pg.ImageItem()
@@ -86,8 +86,10 @@ class SettingsMap(QWidget):
         self.image.setRect(QRectF(x_axis.start - x_axis.step / 2, y_axis.start - y_axis.step / 2,
                                   len(x_axis) * x_axis.step, len(y_axis) * y_axis.step))
         self.bar.setLevels(levels)
-        self.plot.setLimits(xMin=x_axis.start - 1, xMax=x_axis.stop + 1, yMin=y_axis.start - 4, yMax=y_axis.stop + 4)
-        self.plot.setRange(xRange=(x_axis.start, x_axis.stop), yRange=(y_axis.start, y_axis.stop), padding=0.02)
+        self.plot.setLimits(xMin=x_axis.start - 1, xMax=x_axis.stop + 1,
+                            yMin=y_axis.start - 2 * y_axis.step, yMax=y_axis.stop + 2 * y_axis.step)
+        self.plot.setRange(xRange=(x_axis.start - x_axis.step / 2, x_axis.stop + x_axis.step / 2),
+                           yRange=(y_axis.start - y_axis.step / 2, y_axis.stop + y_axis.step / 2), padding=0.02)
         self.message.setText('' if np.isfinite(values).any() else empty_text)
         self.message.setPos((x_axis.start + x_axis.stop) / 2, (y_axis.start + y_axis.stop) / 2)
 

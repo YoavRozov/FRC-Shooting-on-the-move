@@ -22,7 +22,9 @@ def describe_shot(path, errors, physics):
                                                       ('Hood', 'hood_angle', 1, '°'), ('Turret', 'turret_angle', 1, '°'))]
             text += '<br><br><b>Still scores if one setting is off by</b><br>' + '<br>'.join(parts)
         return text
-    if path.center_distance is None:
+    if path.hit_rim:
+        reason = 'it hits the rim on the way in'
+    elif path.center_distance is None:
         reason = ('it never rises to the hoop' if path.points[:, 2].max() < physics.hoop_height
                   else 'it is still in the air after 3 s')
     else:

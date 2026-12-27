@@ -7,6 +7,7 @@ from PySide6.QtCore import QTimer
 from PySide6.QtWidgets import QApplication, QMainWindow, QMessageBox, QTabWidget
 
 from explore import ExploreTab
+from feasibility import FeasibilityTab
 from generate import GenerateTab
 from playground import Playground
 
@@ -17,13 +18,16 @@ class MainWindow(QMainWindow):
         self.setWindowTitle('FRC Shot Lab')
         self.resize(1320, 900)
         self.playground, self.generate, self.explore = Playground(), GenerateTab(), ExploreTab()
+        self.feasibility = FeasibilityTab()
         self.tabs = QTabWidget()
         self.tabs.addTab(self.playground, 'Playground')
+        self.tabs.addTab(self.feasibility, 'Feasibility map')
         self.tabs.addTab(self.generate, 'Generate dataset')
         self.tabs.addTab(self.explore, 'Explore dataset')
         self.setCentralWidget(self.tabs)
         self.generate.generated.connect(self._offer_to_open)
         self.explore.open_in_playground.connect(self._to_playground)
+        self.feasibility.open_in_playground.connect(self._to_playground)
         self.statusBar().showMessage('Preparing the simulator. The first start can take a minute…')
         QTimer.singleShot(50, self._prepare)
 

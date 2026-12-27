@@ -10,6 +10,7 @@ F32 = np.float32
 # The dataset sits next to the repo folder, so this works from any working directory
 DATASET_FILE = Path(__file__).resolve().parents[2] / 'frc_shots_dataset_fixed.h5'
 
+from frc_shot_sim.reference_cpu_sim import touches_rim
 from frc_shot_sim.config import (
     DATASET_COLUMNS, DRAG_COEFFICIENT, MAGNUS_COEFFICIENT, HOOP_HEIGHT_Z, 
     EFFECTIVE_RADIUS, AIR_DENSITY, BALL_CROSS_SECTIONAL_AREA, BALL_MASS, 
@@ -132,6 +133,10 @@ def simulate_shot_cpu(shot_params, time_step=0.005, max_steps=600):
         trajectory.append(position.copy())
         time_array.append(current_time)
         
+        # Touching the rim on the way in is a miss
+        if touches_rim(previous_position, position):
+            break
+
         # Check for crossing hoop plane at height = HOOP_HEIGHT_Z
         # This matches the GPU kernel logic exactly
         if previous_position[2] >= HOOP_HEIGHT_Z and position[2] <= HOOP_HEIGHT_Z and previous_position[2] != position[2]:
