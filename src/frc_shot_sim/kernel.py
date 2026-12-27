@@ -1,6 +1,6 @@
 import warp as wp
 import numpy as np
-from .physics import compute_acceleration
+from .physics import backspin_axis, compute_acceleration
 
 @wp.func
 def decode_shot_indices(
@@ -126,6 +126,8 @@ def simulate_shots(
                        velocity_ball_robot_z
     )
 
+    spin_axis = backspin_axis(turret_angle)
+
     current_time = wp.float32(0.0)
     previous_position = position
     previous_velocity = velocity
@@ -142,19 +144,19 @@ def simulate_shots(
         previous_position = position
         previous_velocity = velocity
 
-        acceleration = compute_acceleration(velocity, drag_constant, magnus_constant)
+        acceleration = compute_acceleration(velocity, drag_constant, magnus_constant, spin_axis)
 
         # RK4 Integration
         k1_vel = acceleration
         k1_pos = velocity
 
-        k2_vel = compute_acceleration(velocity + 0.5 * time_step * k1_vel, drag_constant, magnus_constant)
+        k2_vel = compute_acceleration(velocity + 0.5 * time_step * k1_vel, drag_constant, magnus_constant, spin_axis)
         k2_pos = velocity + 0.5 * time_step * k1_vel
 
-        k3_vel = compute_acceleration(velocity + 0.5 * time_step * k2_vel, drag_constant, magnus_constant)
+        k3_vel = compute_acceleration(velocity + 0.5 * time_step * k2_vel, drag_constant, magnus_constant, spin_axis)
         k3_pos = velocity + 0.5 * time_step * k2_vel
 
-        k4_vel = compute_acceleration(velocity + time_step * k3_vel, drag_constant, magnus_constant)
+        k4_vel = compute_acceleration(velocity + time_step * k3_vel, drag_constant, magnus_constant, spin_axis)
         k4_pos = velocity + time_step * k3_vel
 
         velocity += (time_step / 6.0) * (k1_vel + 2.0*k2_vel + 2.0*k3_vel + k4_vel)

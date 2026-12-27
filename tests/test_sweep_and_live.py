@@ -6,6 +6,7 @@ from frc_shot_sim import config, simulate
 from frc_shot_sim.dataset import ShotTable
 from frc_shot_sim.live import (
     MAP_EXIT_VELOCITY, MAP_HOOD_ANGLE, Shot, allowed_error, best_shot, shot_map, simulate_path, tolerance_levels)
+from frc_shot_sim.reference_cpu_sim import simulate_shot_reference
 from frc_shot_sim.simulate import ShotRunner, estimate, generate_dataset
 from frc_shot_sim.sweep import Axis, Physics, Sweep
 
@@ -91,6 +92,7 @@ def test_estimate_is_exact_when_the_sample_is_the_whole_sweep():
     (Shot(9.3, 76.0, 0.0, 3.0, 0.0, 0.0), Physics()),
     (Shot(8.5, 70.0, 0.0, 3.0, 0.0, 0.0), Physics(drag=0.1, magnus=0.4)),
     (Shot(7.0, 40.0, 60.0, 6.0, 2.0, 30.0), Physics()),
+    (Shot(11.0, 71.0, -54.0, 3.0, 2.9, 90.0), Physics()),
 ])
 def test_path_matches_kernel(shot, physics):
     sweep = Sweep(*(Axis.single(getattr(shot, n)) for n in shot.__dataclass_fields__), physics)
@@ -101,6 +103,25 @@ def test_path_matches_kernel(shot, physics):
         assert path.center_distance == pytest.approx(rows[0, 9], abs=1e-3)
         assert path.entry_angle == pytest.approx(rows[0, 15], abs=0.05)
         assert path.time_of_flight == pytest.approx(rows[0, 6], abs=simulate.TIME_STEP)
+
+
+def test_reference_simulation_matches_path():
+    shot = Shot(6.9, 52.0, -12.0, 3.1, 0.8, 105.0)
+    scored, center_distance, _ = simulate_shot_reference(
+        shot.exit_velocity, np.radians(shot.hood_angle), np.radians(shot.turret_angle),
+        shot.distance, shot.robot_velocity, np.radians(shot.robot_heading))
+    assert scored
+    assert center_distance == pytest.approx(simulate_path(shot).center_distance, abs=1e-4)
+
+
+def test_flight_does_not_depend_on_which_way_the_whole_robot_faces():
+    """Turning the shooter and the driving direction together only turns the flight path."""
+    straight = simulate_path(Shot(7.0, 40.0, 0.0, 6.0, 2.0, 20.0)).points
+    turned = simulate_path(Shot(7.0, 40.0, 50.0, 6.0, 2.0, 70.0)).points
+    assert len(turned) == len(straight)
+    a, b = straight - straight[0], turned - turned[0]
+    np.testing.assert_allclose(a[:, 2], b[:, 2], atol=1e-9)
+    np.testing.assert_allclose(np.hypot(a[:, 0], a[:, 1]), np.hypot(b[:, 0], b[:, 1]), atol=1e-9)
 
 
 def test_tolerance_levels():

@@ -19,7 +19,7 @@ from frc_shot_sim.config import (
 )
 
 
-def compute_acceleration_cpu(velocity, drag_constant, magnus_constant):
+def compute_acceleration_cpu(velocity, drag_constant, magnus_constant, turret_angle):
     """
     CPU-based physics acceleration computation (NumPy).
     Mirrors the physics.py compute_acceleration function exactly.
@@ -28,6 +28,7 @@ def compute_acceleration_cpu(velocity, drag_constant, magnus_constant):
         velocity: np.array of shape (3,)
         drag_constant: float
         magnus_constant: float
+        turret_angle: float, radians
     
     Returns:
         acceleration: np.array of shape (3,)
@@ -42,7 +43,7 @@ def compute_acceleration_cpu(velocity, drag_constant, magnus_constant):
     acceleration_gravity = np.array([0.0, 0.0, -np.float32(GRAVITY_ACCELERATION)], dtype=np.float32)
     
     # Magnus effect (backspin): 0.5 * rho * A * Cl * |v| * (omega × v) / m
-    rotation_axis = np.array([0.0, 1.0, 0.0], dtype=np.float32)  # backspin axis
+    rotation_axis = np.array([np.sin(turret_angle), np.cos(turret_angle), 0.0], dtype=np.float32)  # backspin axis
     cross_product = np.cross(rotation_axis, velocity)
     acceleration_magnus = (0.5 * AIR_DENSITY * BALL_CROSS_SECTIONAL_AREA * magnus_constant * velocity_magnitude / BALL_MASS) * cross_product
     
@@ -108,19 +109,19 @@ def simulate_shot_cpu(shot_params, time_step=0.005, max_steps=600):
         previous_velocity = velocity.copy()
         
         # RK4 Integration
-        accel = compute_acceleration_cpu(velocity, DRAG_COEFFICIENT, MAGNUS_COEFFICIENT)
+        accel = compute_acceleration_cpu(velocity, DRAG_COEFFICIENT, MAGNUS_COEFFICIENT, turret_angle)
         k1_vel = accel
-        k1_pos = velocity
+        k1_pos = velocity.copy()  # velocity is updated in place below
         
-        accel = compute_acceleration_cpu(velocity + np.float32(0.5) * time_step * k1_vel, DRAG_COEFFICIENT, MAGNUS_COEFFICIENT)
+        accel = compute_acceleration_cpu(velocity + np.float32(0.5) * time_step * k1_vel, DRAG_COEFFICIENT, MAGNUS_COEFFICIENT, turret_angle)
         k2_vel = accel
         k2_pos = velocity + np.float32(0.5) * time_step * k1_vel
         
-        accel = compute_acceleration_cpu(velocity + np.float32(0.5) * time_step * k2_vel, DRAG_COEFFICIENT, MAGNUS_COEFFICIENT)
+        accel = compute_acceleration_cpu(velocity + np.float32(0.5) * time_step * k2_vel, DRAG_COEFFICIENT, MAGNUS_COEFFICIENT, turret_angle)
         k3_vel = accel
         k3_pos = velocity + np.float32(0.5) * time_step * k2_vel
         
-        accel = compute_acceleration_cpu(velocity + np.float32(1.0) * time_step * k3_vel, DRAG_COEFFICIENT, MAGNUS_COEFFICIENT)
+        accel = compute_acceleration_cpu(velocity + np.float32(1.0) * time_step * k3_vel, DRAG_COEFFICIENT, MAGNUS_COEFFICIENT, turret_angle)
         k4_vel = accel
         k4_pos = velocity + np.float32(1.0) * time_step * k3_vel
         

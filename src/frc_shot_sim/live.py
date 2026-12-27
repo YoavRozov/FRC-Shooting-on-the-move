@@ -39,9 +39,13 @@ def simulate_path(shot, physics=Physics()):
     kd, km, g = k * physics.drag, k * physics.magnus, config.GRAVITY_ACCELERATION
     hood, turret, heading = (math.radians(a) for a in (shot.hood_angle, shot.turret_angle, shot.robot_heading))
 
+    spin_x, spin_y = math.sin(turret), math.cos(turret)  # backspin turns with the shooter
+
     def acceleration(vx, vy, vz):
         speed = math.sqrt(vx * vx + vy * vy + vz * vz)
-        return speed * (km * vz - kd * vx), -kd * speed * vy, -speed * (km * vx + kd * vz) - g
+        return (speed * (km * spin_y * vz - kd * vx),
+                speed * (-km * spin_x * vz - kd * vy),
+                speed * (km * (spin_x * vy - spin_y * vx) - kd * vz) - g)
 
     horizontal = shot.exit_velocity * math.cos(hood)
     vx = -shot.robot_velocity * math.cos(heading) - horizontal * math.cos(turret)
