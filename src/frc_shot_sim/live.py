@@ -85,14 +85,22 @@ def simulate_path(shot, physics=Physics()):
     return Path(np.array(points), False, miss, (len(points) - 1) * h, None)
 
 
-def tolerance_levels(scored):
+def tolerance_levels(scored, weights=None):
     """How many grid steps every axis can be off at once, in any direction, and still score.
-    -1 where the shot itself misses. Settings outside the grid count as misses."""
+    -1 where the shot itself misses. Settings outside the grid count as misses.
+
+    weights are the steps per level for each axis, from 0 to 1. With (1, 0.5), level 4 allows
+    4 steps on the first axis and 2 on the second. At least one weight must be 1."""
+    weights = (1,) * scored.ndim if weights is None else weights
     levels = np.where(scored, 0, -1)
     current = scored
+    level = 0
     while current.any():
+        level += 1
         padded = np.pad(current, 1)
-        for axis in range(current.ndim):
+        for axis, weight in enumerate(weights):
+            if int(level * weight + 1e-6) == int((level - 1) * weight + 1e-6):
+                continue
             padded = padded & np.roll(padded, 1, axis) & np.roll(padded, -1, axis)
         current = padded[(slice(1, -1),) * current.ndim]
         levels += current
@@ -128,9 +136,53 @@ def shot_map(shot, physics=Physics()):
 SEARCH_AXES = (Axis(6.0, 20.0, 0.1), Axis(20.0, 80.0, 1.0), Axis(-152.0, 152.0, 2.0))
 
 
-def best_shot(distance, robot_velocity, robot_heading, physics=Physics(), search_axes=SEARCH_AXES):
+def _neighbor_mean(levels, index):
+    """Mean tolerance level of each chosen cell and its direct neighbors, to rank equal cells."""
+    padded = np.pad(levels, 1, constant_values=-1)
+    total = sum(padded[tuple(i + offset for i, offset in zip(index, offsets))] for offsets in np.ndindex(3, 3, 3))
+    return total / 27
+
+
+# Default shooter accuracy: exit velocity (m/s), hood angle (deg) and turret angle (deg) errors
+MARGIN_ERRORS = (0.1, 1.0, 2.0)
+MAX_MARGIN = 10.0
+
+
+def margin(shot, physics=Physics(), errors=MARGIN_ERRORS):
+    """The largest m, up to MAX_MARGIN, for which the shot still scores with every setting off by
+    up to m times `errors` at once, in any combination. Checks a 5 x 5 x 5 grid of errors."""
+    situation = [np.array([v], dtype=np.float32) for v in (
+        shot.distance, shot.robot_velocity, math.radians(shot.robot_heading))]
+    center = (shot.exit_velocity, shot.hood_angle, shot.turret_angle)
+
+    def all_score(m):
+        v, hood, turret = (value + m * error * np.linspace(-1, 1, 5) for value, error in zip(center, errors))
+        grid = [v.astype(np.float32), np.radians(hood).astype(np.float32), np.radians(turret).astype(np.float32)]
+        rows = ShotRunner(Sweep(physics=physics), 256, grid=grid + situation).run(0, 125)
+        # A shot can be counted twice if it lands exactly on a time step, so count distinct ones
+        return len(np.unique(rows[:, :3], axis=0)) == 125
+
+    low, high = 0.0, MAX_MARGIN
+    for _ in range(9):
+        middle = (low + high) / 2
+        low, high = (middle, high) if all_score(middle) else (low, middle)
+    return low
+
+
+@dataclass(frozen=True)
+class ForgivingShot:
+    shot: Shot
+    margin: float  # see margin()
+
+
+def forgiving_shot(distance, robot_velocity, robot_heading, physics=Physics(), search_axes=SEARCH_AXES,
+                   errors=MARGIN_ERRORS):
     """The most forgiving shot for a robot situation, or None if nothing scores.
-    Equally forgiving shots are ranked by composite score."""
+
+    `errors` is how far off the shooter's exit velocity, hood and turret can be; all must be above 0.
+    Prefers the shot that allows the most of all three at once, in those proportions, then the one
+    deepest inside the scoring area, then the highest composite score.
+    """
     sweep = Sweep(*search_axes, Axis.single(distance), Axis.single(robot_velocity),
                   Axis.single(robot_heading), physics)
     rows = _run_all(sweep)
@@ -139,13 +191,23 @@ def best_shot(distance, robot_velocity, robot_heading, physics=Physics(), search
     index = tuple(axis.index_of(rows[:, i]) for i, axis in enumerate(sweep.axes[:3]))
     scored = np.zeros(sweep.shape[:3], dtype=bool)
     scored[index] = True
-    tolerance = tolerance_levels(scored)[index]
-    scores = calculate_shot_scores(
-        rows[:, COLUMN['exit_velocity']], rows[:, COLUMN['entry_angle']], rows[:, COLUMN['distance_from_center']])
-    best = np.lexsort((scores, tolerance))[-1]
+    cells = [error / axis.step for error, axis in zip(errors, search_axes)]
+    levels = tolerance_levels(scored, [c / max(cells) for c in cells])
+    top = np.flatnonzero(levels[index] == levels.max())
+    index = tuple(i[top] for i in index)
+    scores = calculate_shot_scores(*(rows[top, COLUMN[name]] for name in (
+        'exit_velocity', 'entry_angle', 'distance_from_center')))
+    best = np.lexsort((scores, _neighbor_mean(levels, index)))[-1]
     velocity, hood, turret = (round(float(axis.start + axis.step * i[best]), 4)
                               for axis, i in zip(sweep.axes, index))
-    return Shot(velocity, hood, turret, distance, robot_velocity, robot_heading)
+    shot = Shot(velocity, hood, turret, distance, robot_velocity, robot_heading)
+    return ForgivingShot(shot, margin(shot, physics, errors))
+
+
+def best_shot(*args, **kwargs):
+    """Just the shot from forgiving_shot(), or None."""
+    result = forgiving_shot(*args, **kwargs)
+    return result and result.shot
 
 
 ERROR_RANGES = {'exit_velocity': (3.0, 0.02), 'hood_angle': (20.0, 0.1), 'turret_angle': (30.0, 0.1)}

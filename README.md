@@ -32,6 +32,7 @@ python gui/app.py
 ![FRC Shot Lab playground](media/shot_lab.png)
 
 - **Playground:** move the sliders and watch the flight path change. The map shows which exit speeds and hood angles score, and how much error each one allows. It can also find the most forgiving shot for a robot position and speed, and compare the path with one without air.
+- **Feasibility map:** see how forgiving the best shot is at every distance and robot speed, for the worst driving direction, a preset one, or any angle you set with **Manual**. The accuracy sliders say how far off your shooter can be, and the map is calculated for that. The worst direction takes about 40 seconds on an RTX 3070, a single one about 10. It needs an NVIDIA GPU. Click a square for details.
 - **Generate dataset:** choose the ranges, see the expected shots, time and file size, then generate. You can cancel at any time; an existing file is only replaced once the new one is complete.
 - **Explore dataset:** pick a distance, robot speed and direction to list the best shots, and open any of them in the Playground.
 
@@ -44,7 +45,7 @@ Nothing is read from a dataset. Every change runs a new simulation:
 1. **Start:** the ball keeps the robot's motion, so its velocity is the robot's velocity plus the shooter's. When driving sideways, the turret has to aim to the side to cancel the drift.
 2. **Path:** the CPU simulates that one shot to draw it.
 3. **Map:** the GPU simulates about 17,000 combinations of exit speed and hood angle for the current turret angle and robot motion.
-4. **Most forgiving shot:** the GPU tries about 1.3 million combinations of exit speed, hood and turret. It picks the one that allows the most error in all three at once, and breaks ties by score.
+4. **Most forgiving shot:** the GPU tries about 1.3 million combinations of exit speed, hood and turret. It picks the one that allows the most error in all three at once. Among equals, it takes the one deepest inside the scoring area.
 
 The shooter settings stay where you put them unless **Keep finding it as I move the robot** is ticked.
 
@@ -78,12 +79,18 @@ The most forgiving shots from 3 m while driving sideways, and how far each setti
 
 | Robot speed | Exit speed | Hood | Turret | Exit speed error | Hood error | Turret error |
 |---|---|---|---|---|---|---|
-| 0 m/s | 7.3 m/s | 65° | 0° | -0.46 / +0.44 m/s | -7.8° / +4.9° | ±8.5° |
-| 1.5 m/s | 7.4 m/s | 62° | -26° | ±0.44 m/s | -9.5° / +4.8° | -7.9° / +7.4° |
-| 3 m/s | 9.0 m/s | 64° | -52° | -0.58 / +0.54 m/s | -2.7° / +2.5° | -5.5° / +5.0° |
-| 4.4 m/s | 10.1 m/s | 60° | -64° | -0.52 / +0.58 m/s | -2.4° / +1.9° | -3.8° / +3.7° |
+| 0 m/s | 7.0 m/s | 60° | 0° | -0.36 / +0.38 m/s | -12.1° / +7.1° | ±8.5° |
+| 1.5 m/s | 7.2 m/s | 58° | -24° | -0.40 / +0.36 m/s | -11.1° / +6.9° | -7.6° / +8.0° |
+| 3 m/s | 7.7 m/s | 54° | -42° | ±0.40 m/s | -8.3° / +5.2° | -6.6° / +6.0° |
+| 4.4 m/s | 8.3 m/s | 47° | -52° | -0.40 / +0.42 m/s | -5.2° / +5.1° | -5.1° / +5.5° |
 
-Slow driving is about as forgiving as standing still, but from 3 m/s the hood and turret need to be noticeably more accurate. These numbers depend on the estimated drag and Magnus coefficients.
+The feasibility map shows the same for every distance and speed, in the worst driving direction:
+
+![Feasibility map](media/feasibility_map.png)
+
+A value of 1.0 means the best shot still scores with every setting off by the chosen accuracy at once: here 0.1 m/s, 1° of hood and 2° of turret. Slow driving costs little accuracy. The lower right fails because the robot is driving quickly at a hoop that is already close, and the shooter can't cancel that speed within its limits (at least 6 m/s, hood up to 80°, turret up to ±152°).
+
+These numbers depend on the estimated drag and Magnus coefficients.
 
 ## What gets simulated
 
@@ -154,6 +161,7 @@ The tests compare the Warp simulation with a separate NumPy one, and check the s
 
 - Each shot is a single moment: the robot moves at a constant velocity, without accelerating or turning.
 - The turret, hood and wheels are assumed to be at their settings already, with no delay before the ball leaves.
+- The rim is simplified: the same scoring radius is used at every entry angle, so flat shots look easier than they really are.
 - Drag and Magnus coefficients are constant, and spin doesn't slow down in flight.
 - Flights are cut off at 3 seconds, so very high, slow shots are missing.
 - A few rows are duplicates (48 of about 10.4 million).
