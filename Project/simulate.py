@@ -1,3 +1,5 @@
+import sys
+
 import numpy as np
 import warp as wp
 import h5py
@@ -25,7 +27,8 @@ maximum_valid_per_batch = int(batch_size * 0.20)  # Use only 20% of the batch si
 results = wp.zeros(shape=(maximum_valid_per_batch, len(DATASET_COLUMNS)), dtype=wp.float32)
 device_counter = wp.zeros(shape=(1,), dtype=wp.int32)
 
-output_file_name = "frc_shots_dataset.h5"
+# Usage: python simulate.py [output_file]
+output_file_name = sys.argv[1] if len(sys.argv) > 1 else "frc_shots_dataset.h5"
 
 with h5py.File(output_file_name, "w") as h5file:
     dataset = h5file.create_dataset("valid_shots", shape=(0, len(DATASET_COLUMNS)), dtype='float32', maxshape=(None, len(DATASET_COLUMNS)), compression="lzf")
@@ -57,7 +60,7 @@ with h5py.File(output_file_name, "w") as h5file:
                 wp.int32(len(TURRET_ANGLE_VALUES)),
                 wp.int32(len(HOOD_ANGLE_VALUES)),
                 wp.int32(len(EXIT_VELOCITY_VALUES)),
-                wp.int32(global_offset),
+                wp.int64(global_offset),
                 wp.float32(DRAG_COEFFICIENT),
                 wp.float32(MAGNUS_COEFFICIENT),
                 wp.float32(HOOP_HEIGHT_Z),
@@ -74,7 +77,7 @@ with h5py.File(output_file_name, "w") as h5file:
 
         if valid_count > 0:
             dataset.resize(total_valid_shots + valid_count, axis=0)
-            dataset[total_valid_shots : total_valid_shots + valid_count] = results.numpy()[:valid_count]
+            dataset[total_valid_shots : total_valid_shots + valid_count] = results[:valid_count].numpy()
             total_valid_shots += valid_count
 
     print(f"\nSimulation Complete. Generated {total_valid_shots:,} valid scoring configurations.")

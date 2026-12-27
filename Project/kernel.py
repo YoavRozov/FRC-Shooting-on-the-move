@@ -4,7 +4,7 @@ from physics import compute_acceleration
 
 @wp.func
 def decode_shot_indices(
-    linear_index: wp.int32,
+    linear_index: wp.int64,
     dimension_robot_heading_angle: wp.int32,
     dimension_robot_velocity: wp.int32,
     dimension_distance: wp.int32,
@@ -28,22 +28,22 @@ def decode_shot_indices(
 
     robot_heading_angle is the fastest-varying dimension, so it is decoded first.
     """
-    index_robot_heading_angle = linear_index % dimension_robot_heading_angle
-    linear_index = linear_index // dimension_robot_heading_angle
+    index_robot_heading_angle = wp.int32(linear_index % wp.int64(dimension_robot_heading_angle))
+    linear_index = linear_index // wp.int64(dimension_robot_heading_angle)
 
-    index_robot_velocity = linear_index % dimension_robot_velocity
-    linear_index = linear_index // dimension_robot_velocity
+    index_robot_velocity = wp.int32(linear_index % wp.int64(dimension_robot_velocity))
+    linear_index = linear_index // wp.int64(dimension_robot_velocity)
 
-    index_distance = linear_index % dimension_distance
-    linear_index = linear_index // dimension_distance
+    index_distance = wp.int32(linear_index % wp.int64(dimension_distance))
+    linear_index = linear_index // wp.int64(dimension_distance)
 
-    index_turret_angle = linear_index % dimension_turret_angle
-    linear_index = linear_index // dimension_turret_angle
+    index_turret_angle = wp.int32(linear_index % wp.int64(dimension_turret_angle))
+    linear_index = linear_index // wp.int64(dimension_turret_angle)
 
-    index_hood_angle = linear_index % dimension_hood_angle
-    linear_index = linear_index // dimension_hood_angle
+    index_hood_angle = wp.int32(linear_index % wp.int64(dimension_hood_angle))
+    linear_index = linear_index // wp.int64(dimension_hood_angle)
 
-    index_exit_velocity = linear_index % dimension_exit_velocity
+    index_exit_velocity = wp.int32(linear_index % wp.int64(dimension_exit_velocity))
 
     return (
         index_robot_heading_angle,
@@ -71,7 +71,7 @@ def simulate_shots(
     dimension_turret_angle: wp.int32, 
     dimension_hood_angle: wp.int32, 
     dimension_exit_velocity: wp.int32,
-    global_offset: wp.int32,
+    global_offset: wp.int64,
     
     # Physics Parameters
     drag_constant: wp.float32,
@@ -86,7 +86,8 @@ def simulate_shots(
     counter: wp.array(dtype=wp.int32) # type: ignore
 ):
     # Map 1D global index back to 6D state coordinates
-    index = global_offset + wp.tid()
+    # 64-bit: the full sweep has more shots than an int32 can count
+    index = global_offset + wp.int64(wp.tid())
 
     (
         index_robot_heading_angle,

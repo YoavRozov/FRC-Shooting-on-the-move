@@ -15,7 +15,7 @@ MAGNUS_COEFFICIENT = 0.2  # Placeholder value for Magnus effect TODO: This will 
 # Base Lookup Arrays
 EXIT_VELOCITY_VALUES = np.arange(6.0, 20 + 0.15, 0.15, dtype=np.float32)
 HOOD_ANGLE_VALUES = np.deg2rad(np.arange(20.0, 80.1, 2, dtype=np.float32))
-TURRET_ANGLE_VALUES = np.deg2rad(np.arange(-150.0, 150.1, 4, dtype=np.float32))
+TURRET_ANGLE_VALUES = np.deg2rad(np.arange(-152.0, 152.1, 4, dtype=np.float32))
 DISTANCE_VALUES = np.arange(1.0, 7.1, 0.15, dtype=np.float32)
 ROBOT_VELOCITY_VALUES = np.arange(0.0, 4.5, 0.4, dtype=np.float32)
 ROBOT_HEADING_ANGLE_VALUES = np.deg2rad(np.arange(-180.0, 180, 5, dtype=np.float32))

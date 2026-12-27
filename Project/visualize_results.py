@@ -3,8 +3,12 @@ import h5py
 import matplotlib.pyplot as plt
 from mpl_toolkits.mplot3d import Axes3D
 import random
+from pathlib import Path
 
 F32 = np.float32
+
+# The dataset sits next to the repo folder, so this works from any working directory
+DATASET_FILE = Path(__file__).resolve().parents[2] / 'frc_shots_dataset_fixed.h5'
 
 from config import (
     DATASET_COLUMNS, DRAG_COEFFICIENT, MAGNUS_COEFFICIENT, HOOP_HEIGHT_Z, 
@@ -145,7 +149,7 @@ def simulate_shot_cpu(shot_params, time_step=0.005, max_steps=600):
     return np.array(trajectory, dtype=np.float32), np.array(time_array, dtype=np.float32), False
 
 
-def load_random_shots(dataset_file='frc_shots_dataset.h5', num_shots=10):
+def load_random_shots(dataset_file=DATASET_FILE, num_shots=10):
     """
     Load randomly selected shots from the HDF5 dataset.
     
@@ -202,7 +206,7 @@ def load_random_shots(dataset_file='frc_shots_dataset.h5', num_shots=10):
         return shots
     except FileNotFoundError:
         print(f"ERROR: Dataset file not found: {dataset_file}")
-        print(f"Make sure you're running from the Project directory and have run simulate.py")
+        print(f"Generate it with: python simulate.py \"{dataset_file}\"")
         return []
     except Exception as e:
         print(f"ERROR loading dataset: {e}")
@@ -318,7 +322,7 @@ def main():
     """
     import os
     print(f"Working directory: {os.getcwd()}")
-    print(f"Looking for dataset: frc_shots_dataset.h5\n")
+    print(f"Looking for dataset: {DATASET_FILE}\n")
     
     print("Loading random shots from dataset...")
     shots = load_random_shots(num_shots=10)
