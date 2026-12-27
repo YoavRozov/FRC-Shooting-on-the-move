@@ -1,0 +1,20 @@
+[build-system]
+requires = ["setuptools>=64"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "frc-shot-sim"
+version = "0.1.0"
+description = "GPU simulation of FRC shots taken while the robot is moving"
+readme = "README.md"
+requires-python = ">=3.11"
+dependencies = ["h5py", "numpy", "tqdm", "warp-lang==1.13.0"]
+
+[project.optional-dependencies]
+dev = ["matplotlib", "pytest"]
+
+[tool.setuptools.packages.find]
+where = ["src"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]

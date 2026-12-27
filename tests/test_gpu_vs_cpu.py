@@ -3,10 +3,10 @@ import numpy as np
 import pytest
 import warp as wp
 
-import config
-from kernel import simulate_shots
-from physics import compute_acceleration
-from reference_cpu_sim import compute_acceleration_reference
+from frc_shot_sim import config
+from frc_shot_sim.kernel import simulate_shots
+from frc_shot_sim.physics import backspin_axis, compute_acceleration
+from frc_shot_sim.reference_cpu_sim import compute_acceleration_reference
 
 GRID = (
     config.EXIT_VELOCITY_VALUES, config.HOOD_ANGLE_VALUES, config.TURRET_ANGLE_VALUES,
@@ -15,18 +15,19 @@ GRID = (
 GRID_SHAPE = tuple(len(values) for values in GRID)
 ROBOT_MOTIONS = GRID_SHAPE[4] * GRID_SHAPE[5]
 INT32_LIMIT = 2**31
+TURRET = 0.6
 
 
 @wp.kernel
 def acceleration_kernel(velocity: wp.array(dtype=wp.vec3), out: wp.array(dtype=wp.vec3)):  # type: ignore
-    out[0] = compute_acceleration(velocity[0], config.DRAG_COEFFICIENT, config.MAGNUS_COEFFICIENT)
+    out[0] = compute_acceleration(velocity[0], config.DRAG_COEFFICIENT, config.MAGNUS_COEFFICIENT, backspin_axis(TURRET))
 
 
 def test_acceleration_matches_cpu():
     velocity = np.array([-8.0, 1.5, 6.0], dtype=np.float32)
     out = wp.zeros(1, dtype=wp.vec3)
     wp.launch(acceleration_kernel, dim=1, inputs=[wp.array([velocity], dtype=wp.vec3), out])
-    np.testing.assert_allclose(out.numpy()[0], compute_acceleration_reference(velocity), rtol=1e-5)
+    np.testing.assert_allclose(out.numpy()[0], compute_acceleration_reference(velocity, TURRET), rtol=1e-5)
 
 
 def test_sweep_includes_aiming_straight_at_target():
@@ -52,10 +53,13 @@ def cpu_center_distances(exit_v, hood, turret, distance, robot_v, heading, dt=0.
         np.asarray(a, dtype=np.float64) for a in (exit_v, hood, turret, distance, robot_v, heading))
     k = 0.5 * config.AIR_DENSITY * config.BALL_CROSS_SECTIONAL_AREA / config.BALL_MASS
 
+    # Backspin turns with the shooter: horizontal, and square to where the turret points
+    spin_axis = np.stack([np.sin(turret), np.cos(turret), 0 * turret], axis=1)
+
     def acceleration(v):
         speed = np.linalg.norm(v, axis=1, keepdims=True)
         drag = -k * config.DRAG_COEFFICIENT * speed * v
-        magnus = k * config.MAGNUS_COEFFICIENT * speed * np.cross([0.0, 1.0, 0.0], v)
+        magnus = k * config.MAGNUS_COEFFICIENT * speed * np.cross(spin_axis, v)
         return drag + magnus + [0.0, 0.0, -config.GRAVITY_ACCELERATION]
 
     pos = np.stack([distance, 0 * distance, 0 * distance], axis=1)
@@ -82,14 +86,15 @@ def cpu_center_distances(exit_v, hood, turret, distance, robot_v, heading, dt=0.
     return crossing
 
 
-@pytest.mark.parametrize("velocity, hood_deg, distance, beyond_int32", [
-    (7.5, 60.0, 3.1, False),
-    (12.0, 74.0, 5.05, True),
-    (15.0, 76.0, 6.4, True),
+@pytest.mark.parametrize("velocity, hood_deg, turret_deg, distance, beyond_int32", [
+    (7.5, 60.0, 0.0, 3.1, False),
+    (12.0, 74.0, 0.0, 5.05, True),
+    (15.0, 76.0, 0.0, 6.4, True),
+    (10.95, 70.0, -52.0, 2.95, True),
 ])
-def test_scored_shots_match_cpu(velocity, hood_deg, distance, beyond_int32):
+def test_scored_shots_match_cpu(velocity, hood_deg, turret_deg, distance, beyond_int32):
     """Every robot speed/heading for one shooter setting: same hits, same crossing point."""
-    wanted = (velocity, np.radians(hood_deg), 0.0, distance)
+    wanted = (velocity, np.radians(hood_deg), np.radians(turret_deg), distance)
     fixed = [int(np.argmin(np.abs(v - w))) for v, w in zip(GRID, wanted)]
     offset = int(np.ravel_multi_index((*fixed, 0, 0), GRID_SHAPE))
     assert (offset > INT32_LIMIT) == beyond_int32

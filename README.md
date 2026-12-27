@@ -4,27 +4,86 @@
 
 Finds the shots that score while an FRC robot is moving. It simulates about 8 billion combinations of shooter settings and robot motion on the GPU with [NVIDIA Warp](https://github.com/NVIDIA/warp), then saves and scores every shot that lands in the hoop.
 
-> **Before using this on a robot:** the drag and Magnus coefficients in `config.py` are estimates. Tune them against real shots, then regenerate the dataset.
+> **Before using this on a robot:** the drag and Magnus coefficients in `src/frc_shot_sim/config.py` are estimates. Tune them against real shots, then regenerate the dataset.
 
-## Quick start
+## Install
 
-You need Python 3.11 (the version used in CI) and an NVIDIA GPU. Without a GPU the tests still run, but the full simulation is very slow.
+You need Python 3.11 (the version used in CI) and an NVIDIA GPU. Without a GPU everything still runs, but large datasets are very slow. On Windows:
 
 ```
-pip install -r requirements.txt
-cd Project
-python simulate.py ../../frc_shots_dataset_fixed.h5
-python score_shots.py ../../frc_shots_dataset_fixed.h5
-python visualize_results.py
+python -m venv .venv
+.venv\Scripts\activate
+pip install -e ".[dev]" -r gui/requirements.txt
 ```
 
-| Script | What it does |
+| Folder | Contents |
 |---|---|
-| `simulate.py` | Runs the full sweep. Takes about 3 minutes on an RTX 3070. **Overwrites the output file if it exists.** |
-| `score_shots.py` | Adds a score from 0 to 100 to every shot in the file |
-| `visualize_results.py` | Simulates 10 random shots from the dataset again on the CPU and plots them in 3D |
+| `src/frc_shot_sim` | The simulator, an installable Python package |
+| `gui` | FRC Shot Lab, a desktop app that uses the package but isn't part of it |
+| `scripts` | Command-line tools for checking a dataset |
+| `tests` | Tests for the package |
 
-The dataset is about 527 MB, so it goes in the folder above the repo, where `visualize_results.py` looks for it.
+## FRC Shot Lab
+
+```
+python gui/app.py
+```
+
+![FRC Shot Lab playground](media/shot_lab.png)
+
+- **Playground:** move the sliders and watch the flight path change. The map shows which exit speeds and hood angles score, and how much error each one allows. It can also find the most forgiving shot for a robot position and speed, and compare the path with one without air.
+- **Generate dataset:** choose the ranges, see the expected shots, time and file size, then generate. You can cancel at any time; an existing file is only replaced once the new one is complete.
+- **Explore dataset:** pick a distance, robot speed and direction to list the best shots, and open any of them in the Playground.
+
+In the 3D view, drag to rotate, scroll to zoom, and double-click to reset.
+
+### How the Playground finds a shot
+
+Nothing is read from a dataset. Every change runs a new simulation:
+
+1. **Start:** the ball keeps the robot's motion, so its velocity is the robot's velocity plus the shooter's. When driving sideways, the turret has to aim to the side to cancel the drift.
+2. **Path:** the CPU simulates that one shot to draw it.
+3. **Map:** the GPU simulates about 17,000 combinations of exit speed and hood angle for the current turret angle and robot motion.
+4. **Most forgiving shot:** the GPU tries about 1.3 million combinations of exit speed, hood and turret. It picks the one that allows the most error in all three at once, and breaks ties by score.
+
+The shooter settings stay where you put them unless **Keep finding it as I move the robot** is ticked.
+
+## Command line
+
+```
+python -m frc_shot_sim.simulate ../frc_shots_dataset_fixed.h5
+python scripts/visualize_results.py
+```
+
+The first command runs and scores the full sweep, which takes about 3 minutes on an RTX 3070. **It replaces the output file if it exists.** The second simulates 10 random shots from that dataset again on the CPU and plots them in 3D.
+
+The dataset is about 570 MB, so it goes in the folder above the repo, where `visualize_results.py` looks for it.
+
+## Use it from Python
+
+```python
+from frc_shot_sim.live import allowed_error, best_shot, simulate_path
+
+shot = best_shot(distance=3.0, robot_velocity=1.5, robot_heading=90.0)
+print(shot)
+print(simulate_path(shot).time_of_flight)
+print(allowed_error(shot))  # how far (down, up) each setting alone can be off and still score
+```
+
+To generate a dataset with your own ranges, pass a `Sweep` from `frc_shot_sim.sweep` to `generate_dataset` in `frc_shot_sim.simulate`.
+
+## First results
+
+The most forgiving shots from 3 m while driving sideways, and how far each setting alone can be off:
+
+| Robot speed | Exit speed | Hood | Turret | Exit speed error | Hood error | Turret error |
+|---|---|---|---|---|---|---|
+| 0 m/s | 7.3 m/s | 65° | 0° | -0.46 / +0.44 m/s | -7.8° / +4.9° | ±8.5° |
+| 1.5 m/s | 7.4 m/s | 62° | -26° | ±0.44 m/s | -9.5° / +4.8° | -7.9° / +7.4° |
+| 3 m/s | 9.0 m/s | 64° | -52° | -0.58 / +0.54 m/s | -2.7° / +2.5° | -5.5° / +5.0° |
+| 4.4 m/s | 10.1 m/s | 60° | -64° | -0.52 / +0.58 m/s | -2.4° / +1.9° | -3.8° / +3.7° |
+
+Slow driving is about as forgiving as standing still, but from 3 m/s the hood and turret need to be noticeably more accurate. These numbers depend on the estimated drag and Magnus coefficients.
 
 ## What gets simulated
 
@@ -37,7 +96,7 @@ The dataset is about 527 MB, so it goes in the folder above the repo, where `vis
 | Robot speed | 0 to 4.4 m/s | 0.4 |
 | Robot heading | -180° to 175° | 5° |
 
-A turret angle of 0° aims at the target, and a heading of 0° drives toward it. Hood angle is measured from horizontal. Change the ranges and physical constants in `Project/config.py`.
+A turret angle of 0° aims at the target, and a heading of 0° drives toward it. Hood angle is measured from horizontal. Change the default ranges and physical constants in `src/frc_shot_sim/config.py`.
 
 Each flight uses RK4 integration with 5 ms steps, and includes:
 
@@ -45,7 +104,7 @@ Each flight uses RK4 integration with 5 ms steps, and includes:
 - **Air drag:**
   
   ![Air drag formula](media/air_drag_force.png)
-- **Magnus force** from backspin:
+- **Magnus force** from backspin, with the spin axis turning with the turret:
   
   ![Magnus force formula](media/magnus_force.png)
 
@@ -53,7 +112,7 @@ A shot counts if the center of the ball drops through the hoop plane within the 
 
 ## Dataset
 
-The HDF5 file has two tables with one row per scoring shot, about 9.6 million in total. `valid_shots` is the simulation output, and `scored_shots` is the same data plus `composite_score`. Column names are stored in each table's `columns` attribute.
+The HDF5 file has two tables with one row per scoring shot, about 10.4 million in total. `valid_shots` is the simulation output, and `scored_shots` is the same data plus `composite_score`. Column names are stored in each table's `columns` attribute.
 
 | Columns | Meaning |
 |---|---|
@@ -86,14 +145,16 @@ print(best[:, :4])  # exit velocity, hood angle, turret angle, distance
 ## Tests
 
 ```
-cd Project
 python -m pytest
 ```
 
-The tests compare the Warp simulation with a separate NumPy one and check the scoring. GitHub runs them on every pull request and every push to `main`. Its runners have no GPU, so run the tests on your own GPU too after changing the simulation.
+The tests compare the Warp simulation with a separate NumPy one, and check the scoring, dataset and live-view functions. GitHub runs them on every pull request and every push to `main`. Its runners have no GPU, so run the tests on your own GPU too after changing the simulation.
 
 ## Known limitations
 
+- Each shot is a single moment: the robot moves at a constant velocity, without accelerating or turning.
+- The turret, hood and wheels are assumed to be at their settings already, with no delay before the ball leaves.
+- Drag and Magnus coefficients are constant, and spin doesn't slow down in flight.
 - Flights are cut off at 3 seconds, so very high, slow shots are missing.
-- A few rows are duplicates (30 of about 9.6 million).
+- A few rows are duplicates (48 of about 10.4 million).
 - There is no robot-side code yet to look up shots during a match.

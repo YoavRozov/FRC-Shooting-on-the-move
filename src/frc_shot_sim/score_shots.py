@@ -3,7 +3,7 @@ import sys
 import numpy
 import h5py
 from tqdm import tqdm
-import config as configuration
+from . import config as configuration
 
 # Scoring Weights (Tune these to prioritize different physical behaviors)
 # These should sum to 1.0 for a clean 0-100 final score scale
@@ -131,5 +131,5 @@ def process_and_score_dataset(file_path: str = "frc_shots_dataset.h5", chunk_siz
     print("Highest scoring shots now balance center clearance, vertical entry, and low energy expenditure.")
 
 if __name__ == "__main__":
-    # Usage: python score_shots.py [dataset_file]
+    # Usage: python -m frc_shot_sim.score_shots [dataset_file]
     process_and_score_dataset(*sys.argv[1:2])

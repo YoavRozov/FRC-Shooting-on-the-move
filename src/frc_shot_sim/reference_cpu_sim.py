@@ -3,12 +3,12 @@ Reference CPU simulation that should match GPU exactly (used for validation).
 This uses NumPy exclusively with explicit float32 casting everywhere.
 """
 import numpy as np
-from config import (
+from .config import (
     DRAG_COEFFICIENT, MAGNUS_COEFFICIENT, HOOP_HEIGHT_Z, EFFECTIVE_RADIUS,
     AIR_DENSITY, BALL_CROSS_SECTIONAL_AREA, BALL_MASS, GRAVITY_ACCELERATION
 )
 
-def compute_acceleration_reference(velocity: np.ndarray) -> np.ndarray:
+def compute_acceleration_reference(velocity: np.ndarray, turret_angle_rad) -> np.ndarray:
     """Reference implementation with explicit float32 everywhere."""
     velocity = velocity.astype(np.float32)
 
@@ -28,7 +28,7 @@ def compute_acceleration_reference(velocity: np.ndarray) -> np.ndarray:
     acceleration_gravity = np.array([np.float32(0), np.float32(0), np.float32(-GRAVITY_ACCELERATION)], dtype=np.float32)
 
     # Magnus effect
-    rotation_axis = np.array([np.float32(0), np.float32(1), np.float32(0)], dtype=np.float32)
+    rotation_axis = np.array([np.sin(turret_angle_rad), np.cos(turret_angle_rad), 0], dtype=np.float32)
     cross_prod = np.cross(rotation_axis, velocity)
     magnus_coeff = np.float32(0.5)
     magnus_const = np.float32(MAGNUS_COEFFICIENT)
@@ -85,19 +85,19 @@ def simulate_shot_reference(
         previous_velocity = velocity.copy()
 
         # RK4 Integration (matching GPU kernel exactly)
-        accel = compute_acceleration_reference(velocity)
+        accel = compute_acceleration_reference(velocity, turret_angle_rad)
         k1_vel = accel
-        k1_pos = velocity
+        k1_pos = velocity.copy()  # velocity is updated in place below
 
-        accel = compute_acceleration_reference(velocity + np.float32(0.5) * time_step * k1_vel)
+        accel = compute_acceleration_reference(velocity + np.float32(0.5) * time_step * k1_vel, turret_angle_rad)
         k2_vel = accel
         k2_pos = velocity + np.float32(0.5) * time_step * k1_vel
 
-        accel = compute_acceleration_reference(velocity + np.float32(0.5) * time_step * k2_vel)
+        accel = compute_acceleration_reference(velocity + np.float32(0.5) * time_step * k2_vel, turret_angle_rad)
         k3_vel = accel
         k3_pos = velocity + np.float32(0.5) * time_step * k2_vel
 
-        accel = compute_acceleration_reference(velocity + time_step * k3_vel)
+        accel = compute_acceleration_reference(velocity + time_step * k3_vel, turret_angle_rad)
         k4_vel = accel
         k4_pos = velocity + time_step * k3_vel
 

@@ -3,7 +3,7 @@ Diagnostic script to compare GPU kernel output with CPU simulation
 on identical shot parameters to identify divergence sources.
 """
 import numpy as np
-from config import (
+from frc_shot_sim.config import (
     DRAG_COEFFICIENT, MAGNUS_COEFFICIENT, HOOP_HEIGHT_Z, EFFECTIVE_RADIUS,
     AIR_DENSITY, BALL_CROSS_SECTIONAL_AREA, BALL_MASS, GRAVITY_ACCELERATION,
     EXIT_VELOCITY_VALUES, HOOD_ANGLE_VALUES, TURRET_ANGLE_VALUES,
@@ -85,7 +85,7 @@ def compute_acceleration_cpu(velocity, drag_constant, magnus_constant):
     velocity_magnitude = np.float32(np.linalg.norm(velocity))
     acceleration_drag = (-0.5 * AIR_DENSITY * BALL_CROSS_SECTIONAL_AREA * drag_constant * velocity_magnitude / BALL_MASS) * velocity
     acceleration_gravity = np.array([0.0, 0.0, -np.float32(GRAVITY_ACCELERATION)], dtype=np.float32)
-    rotation_axis = np.array([0.0, 1.0, 0.0], dtype=np.float32)
+    rotation_axis = np.array([np.sin(turret_angle_rad), np.cos(turret_angle_rad), 0.0], dtype=np.float32)
     cross_product = np.cross(rotation_axis, velocity)
     acceleration_magnus = (0.5 * AIR_DENSITY * BALL_CROSS_SECTIONAL_AREA * magnus_constant * velocity_magnitude / BALL_MASS) * cross_product
     return (acceleration_drag + acceleration_gravity + acceleration_magnus).astype(np.float32)
@@ -110,7 +110,7 @@ print(f"Drag acceleration: {acceleration_drag}")
 
 # Test magnus effect breakdown
 print(f"\n--- Magnus Effect Breakdown (CPU) ---")
-rotation_axis = np.array([0.0, 1.0, 0.0], dtype=np.float32)
+rotation_axis = np.array([np.sin(turret_angle_rad), np.cos(turret_angle_rad), 0.0], dtype=np.float32)
 cross_product = np.cross(rotation_axis, velocity_gpu)
 print(f"Cross product (rotation_axis × velocity): {cross_product}")
 print(f"Magnus coefficient: {MAGNUS_COEFFICIENT}")

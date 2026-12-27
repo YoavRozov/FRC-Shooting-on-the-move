@@ -5,7 +5,7 @@ Tests a single shot through complete trajectory comparison.
 import numpy as np
 import h5py
 from visualize_results import simulate_shot_cpu, load_random_shots
-from config import HOOP_HEIGHT_Z, EFFECTIVE_RADIUS
+from frc_shot_sim.config import HOOP_HEIGHT_Z, EFFECTIVE_RADIUS
 
 def load_and_verify_shot(dataset_file='frc_shots_dataset.h5', shot_index=0):
     """Load a shot and verify CPU can reproduce GPU's result."""
@@ -15,7 +15,7 @@ def load_and_verify_shot(dataset_file='frc_shots_dataset.h5', shot_index=0):
             shot_data = dataset[shot_index]
 
             # Reconstruct shot dict
-            from config import DATASET_COLUMNS
+            from frc_shot_sim.config import DATASET_COLUMNS
             shot = {col: np.float32(shot_data[i]) for i, col in enumerate(DATASET_COLUMNS)}
 
             print(f"\n{'='*80}")

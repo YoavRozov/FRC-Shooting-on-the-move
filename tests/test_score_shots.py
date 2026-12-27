@@ -2,8 +2,8 @@ import h5py
 import numpy as np
 import pytest
 
-import config
-from score_shots import calculate_shot_scores, process_and_score_dataset
+from frc_shot_sim import config
+from frc_shot_sim.score_shots import calculate_shot_scores, process_and_score_dataset
 
 SLOWEST = config.EXIT_VELOCITY_VALUES[0]
 
