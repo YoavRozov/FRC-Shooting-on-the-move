@@ -124,15 +124,21 @@ def test_map_agrees_with_single_paths():
     assert checked == {True, False}
 
 
-def test_best_shot_scores_and_allows_error():
-    shot = best_shot(3.0, 1.5, 90.0)
+@pytest.fixture(scope="module")
+def best():
+    """Shared, because this search takes over half a minute without a GPU."""
+    return best_shot(3.0, 1.5, 90.0)
+
+
+def test_best_shot_scores_and_allows_error(best):
+    shot = best
     assert simulate_path(shot).scored
     for down, up in allowed_error(shot).values():
         assert down > 0 and up > 0
 
 
-def test_allowed_error_marks_the_edge():
-    shot = best_shot(3.0, 1.5, 90.0)
+def test_allowed_error_marks_the_edge(best):
+    shot = best
     down, up = allowed_error(shot)['turret_angle']
     values = vars(shot)
     assert simulate_path(Shot(**{**values, 'turret_angle': shot.turret_angle + up - 0.05})).scored
@@ -142,4 +148,6 @@ def test_allowed_error_marks_the_edge():
 
 def test_impossible_situation_and_missed_shot():
     assert allowed_error(Shot(6.0, 20.0, 90.0, 7.0, 0.0, 0.0)) is None
-    assert best_shot(40.0, 0.0, 0.0) is None
+    coarse = (Axis(6, 20, 1), Axis(20, 80, 5), Axis(-8, 8, 4))
+    assert best_shot(3.0, 0.0, 0.0, search_axes=coarse) is not None
+    assert best_shot(40.0, 0.0, 0.0, search_axes=coarse) is None

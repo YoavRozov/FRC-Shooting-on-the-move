@@ -120,11 +120,15 @@ def shot_map(shot, physics=Physics()):
     return ShotMap(sweep.exit_velocity, sweep.hood_angle, tolerance_levels(scored))
 
 
-def best_shot(distance, robot_velocity, robot_heading, physics=Physics()):
+# Exit velocity, hood angle, turret angle
+SEARCH_AXES = (Axis(6.0, 20.0, 0.1), Axis(20.0, 80.0, 1.0), Axis(-152.0, 152.0, 2.0))
+
+
+def best_shot(distance, robot_velocity, robot_heading, physics=Physics(), search_axes=SEARCH_AXES):
     """The most forgiving shot for a robot situation, or None if nothing scores.
     Equally forgiving shots are ranked by composite score."""
-    sweep = Sweep(Axis(6.0, 20.0, 0.1), Axis(20.0, 80.0, 1.0), Axis(-152.0, 152.0, 2.0),
-                  Axis.single(distance), Axis.single(robot_velocity), Axis.single(robot_heading), physics)
+    sweep = Sweep(*search_axes, Axis.single(distance), Axis.single(robot_velocity),
+                  Axis.single(robot_heading), physics)
     rows = _run_all(sweep)
     if not len(rows):
         return None
