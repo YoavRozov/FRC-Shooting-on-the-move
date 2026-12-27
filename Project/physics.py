@@ -5,7 +5,7 @@ from config import AIR_DENSITY, BALL_CROSS_SECTIONAL_AREA, BALL_MASS, GRAVITY_AC
 @wp.func
 def compute_acceleration(velocity: wp.vec3, drag_constant: float, magnus_constant: float) -> wp.vec3:
     velocity_magnitude = wp.length(velocity)
-    acceleration_drag = wp.float32(-1/2) * wp.float32(AIR_DENSITY) * wp.float32(BALL_CROSS_SECTIONAL_AREA) * wp.float32(drag_constant) * velocity_magnitude * velocity / wp.float32(BALL_MASS)
+    acceleration_drag = wp.float32(-0.5) * wp.float32(AIR_DENSITY) * wp.float32(BALL_CROSS_SECTIONAL_AREA) * wp.float32(drag_constant) * velocity_magnitude * velocity / wp.float32(BALL_MASS)
     acceleration_gravity = wp.vec3(0.0, 0.0, -GRAVITY_ACCELERATION)  # Gravity acts downward in the z-direction
 
     # Magnus effect (backspin): force ∝ cross(omega, v). Use a horizontal rotation axis for backspin.
